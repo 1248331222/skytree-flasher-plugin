@@ -1,7 +1,7 @@
 {
   "id": "io.github.tianshu.flash",
-  "version": "0.3.7",
-  "versionCode": 19,
-  "sha256": "57f938a1b72e51672ae1350bf6c29027d9f2041056f63a14cd50817abad1a723",
+  "version": "0.3.8",
+  "versionCode": 20,
+  "sha256": "da0e7ac56dcc31cbd2bb45ab62d76aad35be0563fe19ed416f8d49e3bfdba36b",
   "download": "https://raw.githubusercontent.com/1248331222/skytree-flasher-plugin/main/tianshu-flash-plugin.zip"
 }
