@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>天树刷机</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <!-- 顶部胶囊 -->
+  <header id="capsule" class="capsule glass">
+    <div id="capsuleStatus" class="capsule-status state-disconnected" data-status>
+      <span id="capsuleDot" class="status-dot"></span>
+      <span id="capsuleText" class="status-text">未连接，请点击检测按钮连接</span>
+    </div>
+    <div class="capsule-actions">
+      <button id="btnDetect" class="cap-btn cap-detect" aria-label="检测">检测</button>
+      <button id="btnFiles" class="cap-btn cap-files cap-files-off" aria-label="文件">文件</button>
+      <button id="btnLog" class="cap-btn cap-log" aria-label="日志">日志</button>
+    </div>
+  </header>
+
+  <!-- 四页容器 -->
+  <main id="content">
+    <!-- 设备页 -->
+    <section id="page-device" class="page active">
+      <div class="page-head">
+        <h1>设备</h1>
+        <button id="devSponsorBtn" class="sponsor-btn">赞助作者喝可乐</button>
+      </div>
+      <div class="card status-card">
+        <div class="status-rows">
+          <div class="kv"><span class="k">当前模式</span><span class="v" id="devMode">未连接</span></div>
+          <div class="kv"><span class="k">当前槽位</span><span class="v" id="devSlot">未知</span></div>
+          <div class="kv"><span class="k">Bootloader</span><span class="v" id="devLock">未知</span></div>
+        </div>
+        <div class="hint" id="devHint"></div>
+      </div>
+
+      <div class="card wipe-card">
+        <div class="card-title">数据清理</div>
+        <div class="wipe-grid">
+          <button class="btn-glass wipe-btn danger" id="devWipeBtn" disabled>双清</button>
+          <button class="btn-glass wipe-btn danger" id="devFormatDataBtn" disabled>格式化 data</button>
+        </div>
+        <div class="wipe-hint" id="devWipeHint">仅 Fastboot 模式可用。双清执行 fastboot -w；格式化 data 依次执行 fastboot -w、fastboot erase metadata、fastboot format userdata。</div>
+      </div>
+
+      <div class="card reboot-card">
+        <div class="card-title">重启模块</div>
+        <div class="reboot-grid">
+          <button class="btn-glass reboot-btn" data-reboot-target="system">系统</button>
+          <button class="btn-glass reboot-btn" data-reboot-target="recovery">REC</button>
+          <button class="btn-glass reboot-btn" data-reboot-target="bootloader">BOOTLOADER</button>
+          <button class="btn-glass reboot-btn" data-reboot-target="fastboot">FASTBOOT</button>
+        </div>
+      </div>
+
+      <div class="card slot-card" id="slotCard">
+        <div class="card-title">切换卡槽</div>
+        <div class="slot-btns">
+          <button class="btn-glass slot-btn" id="devSlotA">重启到 A 槽</button>
+          <button class="btn-glass slot-btn" id="devSlotB">重启到 B 槽</button>
+        </div>
+      </div>
+
+      <div class="card prep-card" id="devPrep">
+        <div class="card-title">线刷准备提示</div>
+        <p class="prep-text">先解锁 Bootloader → 用「重启模块」进入 Fastboot 模式 → 确认机型/分区匹配 → 再回「线刷页」操作。</p>
+      </div>
+    </section>
+
+    <!-- 线刷页 -->
+    <section id="page-flash" class="page">
+      <div class="page-head">
+        <h1>线刷</h1>
+        <button id="flashManageBtn" class="btn-glass small">解析器管理</button>
+      </div>
+
+      <div class="card script-card">
+        <div class="pick-row">
+          <button id="flashPickBtn" class="btn-glass">选择刷机脚本</button>
+          <button id="flashParseBtn" class="btn-glass">解析</button>
+        </div>
+        <div class="script-path" id="flashScriptPath">未选择脚本</div>
+        <div class="feature-line">特征：<span id="flashFeatureKey">尚未解析</span></div>
+        <div class="parser-line" id="flashParserInfo"></div>
+      </div>
+
+      <div class="card args-card" id="flashArgsWrap" style="display:none">
+        <input id="flashArgsInput" class="args-input" type="text" placeholder="根据需求输入参数或无视" autocomplete="off">
+      </div>
+
+      <div class="steps-wrap" id="flashEmptyHint">
+        <div class="hint">选择脚本并解析后，这里会显示步骤列表。</div>
+      </div>
+      <div class="steps-list" id="flashStepsList"></div>
+
+      <div class="exec-bar">
+        <div class="exec-status" id="flashExecStatus">
+          <div class="exec-status-main" id="flashExecStatusMain"></div>
+          <div class="exec-status-sub" id="flashExecStatusSub"></div>
+        </div>
+        <div class="progress-track"><div id="flashProgressBar" class="progress-bar"></div></div>
+        <div id="flashProgressText" class="progress-text"></div>
+        <div class="exec-buttons">
+          <button id="flashStartBtn" class="btn-glass exec-start"><span id="flashStartFill" class="exec-fill"></span><span class="exec-label">开始刷写</span></button>
+          <button id="flashStopBtn" class="btn-glass small danger">终止刷写</button>
+          <button id="flashClearBtn" class="btn-glass small">清空步骤</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 关于页 -->
+    <section id="page-about" class="page">
+      <div class="page-head">
+        <h1>关于</h1>
+      </div>
+
+      <div class="card version-card">
+        <div class="card-title">版本</div>
+        <div class="about-version" id="aboutVersion">v0.4.2 <span class="about-vcode">versionCode 24</span></div>
+        <div class="hint about-version-hint">版本更新说明</div>
+        <div id="aboutChangelog" class="changelog-list"></div>
+      </div>
+
+      <div class="card update-card">
+        <div class="card-title">插件更新</div>
+        <div class="hint" id="aboutUpdateHint">只更新「天树刷机」插件本身。</div>
+        <div class="about-update-row">
+          <button id="aboutCheckBtn" class="btn-glass small">检查更新</button>
+          <button id="aboutUpdateBtn" class="btn-glass small primary" style="display:none">立即更新</button>
+          <button id="aboutCancelBtn" class="btn-glass small danger" style="display:none">取消更新</button>
+        </div>
+        <div id="aboutUpdateStatus" class="about-update-status"></div>
+        <div class="progress-track about-update-progress" id="aboutUpdateProgressWrap" style="display:none">
+          <div id="aboutUpdateProgress" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <div class="card about-card">
+        <div class="card-title">关于</div>
+        <div class="about-desc">
+          <div class="about-row"><span class="about-key">软件</span><span>天树刷机</span></div>
+          <div class="about-row"><span class="about-key">作者</span><span>磨唧的橘子怪</span></div>
+          <div class="about-row"><span class="about-key">宿主</span><span id="aboutHostVersion">—</span></div>
+          <p class="about-text">免 root 的 OTG 线刷工具，运行在 Dioxamine 增强版中：解析刷机脚本、按步骤刷写、设备控制与日志。</p>
+          <p class="about-text about-warn">刷机有风险，请确认机型、分区与镜像匹配后再操作。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 工具页 -->
+    <section id="page-tools" class="page">
+      <div class="page-head"><h1>工具</h1></div>
+      <div class="card">
+        <div class="card-title">卡刷转线刷</div>
+        <div class="hint">把完整 OTA 卡刷包里的 payload.bin 提取为线刷镜像，逻辑分区打包成 super.img，生成刷机脚本。</div>
+        <button id="toolsOtaBtn" class="btn-glass tool-main-btn">卡刷转线刷</button>
+      </div>
+    </section>
+
+    <!-- 工作台 -->
+    <section id="page-workbench" class="page">
+      <div class="page-head"><h1>工作台</h1></div>
+      <div class="card placeholder-card">
+        <div class="card-title">待定</div>
+        <div class="hint">工作台功能待定，后续版本开放。</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部 Tab -->
+  <nav id="tabbar" class="tabbar glass">
+    <span id="tabIndicator" class="tab-indicator" aria-hidden="true"></span>
+    <button class="tab active" data-tab="device"><span class="tab-ico">◈</span><span class="tab-label">设备</span></button>
+    <button class="tab" data-tab="flash"><span class="tab-ico">⚡</span><span class="tab-label">线刷</span></button>
+    <button class="tab tab-about" data-tab="about" aria-label="关于"><span class="about-label">关<br>于</span></button>
+    <button class="tab" data-tab="tools"><span class="tab-ico">⚙</span><span class="tab-label">工具</span></button>
+    <button class="tab" data-tab="workbench"><span class="tab-ico">▤</span><span class="tab-label">工作台</span></button>
+  </nav>
+
+  <!-- 设备选择弹窗（检测按钮：listDevices → selectDevice） -->
+  <div id="deviceDialog" class="modal-overlay">
+    <div class="modal glass-modal">
+      <div class="modal-head">
+        <span class="modal-title">选择设备</span>
+        <button id="deviceCloseBtn" class="btn-glass small">关闭</button>
+      </div>
+      <div id="deviceList" class="device-list"></div>
+    </div>
+  </div>
+
+  <!-- 日志弹层 -->
+  <div id="logSheet" class="sheet-overlay">
+    <div class="sheet glass-sheet">
+      <div class="sheet-head">
+        <span class="sheet-title">运行日志</span>
+        <div class="sheet-actions">
+          <button id="logClearBtn" class="btn-glass small">清空</button>
+          <button id="logCopyBtn" class="btn-glass small">复制全文</button>
+          <button id="logCloseBtn" class="btn-glass small">关闭</button>
+        </div>
+      </div>
+      <div id="logBody" class="log-body"></div>
+    </div>
+  </div>
+
+  <!-- 解析器管理弹窗 -->
+  <div id="parserDialog" class="modal-overlay">
+    <div class="modal glass-modal">
+      <div class="modal-head">
+        <span class="modal-title">解析器管理</span>
+        <button id="parserCloseBtn" class="btn-glass small">关闭</button>
+      </div>
+      <div class="parser-tools">
+        <button id="parserInstallFileBtn" class="btn-glass small">文件安装</button>
+        <button id="parserInstallUrlBtn" class="btn-glass small">直链安装</button>
+        <button id="parserGuideBtn" class="btn-glass small">阅读指南</button>
+        <button id="parserExportBtn" class="btn-glass small">导出指南</button>
+        <button id="parserPromptBtn" class="btn-glass small">复制 AI 提示词</button>
+      </div>
+      <div id="parserList" class="parser-list"></div>
+    </div>
+  </div>
+
+  <!-- 指南弹窗 -->
+  <div id="guideDialog" class="modal-overlay">
+    <div class="modal glass-modal guide-modal">
+      <div class="modal-head">
+        <span class="modal-title">解析器开发指南</span>
+        <button id="guideCloseBtn" class="btn-glass small">关闭</button>
+      </div>
+      <div id="guideBody" class="guide-body"></div>
+    </div>
+  </div>
+
+  <!-- 文件浏览器（选择真实脚本路径） -->
+  <div id="browserDialog" class="modal-overlay">
+    <div class="modal glass-modal browser-modal">
+      <div class="modal-head">
+        <span class="modal-title" id="browserTitle">选择刷机脚本</span>
+        <button id="browserCloseBtn" class="btn-glass small">关闭</button>
+      </div>
+      <div class="browser-bar">
+        <button id="browserUpBtn" class="btn-glass small">上级</button>
+        <div id="browserPath" class="browser-path"></div>
+      </div>
+      <div id="browserList" class="browser-list"></div>
+      <div id="browserDirBar" class="browser-dir-bar" style="display:none">
+        <button id="browserSelectDirBtn" class="btn-glass small">选择当前目录</button>
+        <button id="browserMkdirBtn" class="btn-glass small">新建文件夹</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 交互选择弹窗 -->
+  <div id="choiceDialog" class="modal-overlay">
+    <div class="modal glass-modal">
+      <div class="modal-head">
+        <span class="modal-title" id="choicePrompt">请选择</span>
+        <button id="choiceCloseBtn" class="btn-glass small">关闭</button>
+      </div>
+      <div id="choiceOptions" class="choice-options"></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/core/errors.js"></script>
+<script src="js/core/feature-composer.js"></script>
+<script src="js/core/bridge.js"></script>
+<script src="js/core/state.js"></script>
+<script src="js/core/logger.js"></script>
+<script src="js/core/steps.js"></script>
+<script src="js/core/fileapi.js"></script>
+<script src="js/core/executor.js"></script>
+<script src="js/core/parser-loader.js"></script>
+<script src="js/parsers/builtin.js"></script>
+<script src="js/core/guide.js"></script>
+<script src="js/core/ota2fastboot.js"></script>
+<script src="js/pages/device.js"></script>
+<script src="js/pages/flash.js"></script>
+<script src="js/pages/about.js"></script>
+<script src="js/pages/tools.js"></script>
+<script src="js/pages/workbench.js"></script>
+<script src="js/app.js"></script>
+
+  <!-- 卡刷转线刷弹窗 -->
+  <div id="otaDialog" class="modal-overlay">
+    <div class="modal glass-modal ota-modal">
+      <div class="modal-head">
+        <div class="ota-title-wrap">
+          <span class="modal-title">卡刷转线刷</span>
+          <span class="ota-test-note">仅在红米kpad的os4卡刷包测试过</span>
+        </div>
+        <button id="otaCloseBtn" class="btn-glass small">关闭</button>
+      </div>
+      <div class="ota-body">
+        <div class="ota-section">
+          <div class="ota-pick-row">
+            <button id="otaPickBtn" class="btn-glass small">选择 OTA 卡刷包</button>
+            <span class="ota-path" id="otaPath">未选择</span>
+          </div>
+          <div class="hint" id="otaInspectHint">仅支持完整 OTA（v2 payload.bin）。</div>
+          <div id="otaInspectResult" class="ota-inspect"></div>
+        </div>
+
+        <div class="ota-section" id="otaLogicalSection" style="display:none">
+          <div class="ota-label">逻辑分区（勾选要打包进 super.img 的分区）</div>
+          <div id="otaLogicalList" class="ota-check-list"></div>
+          <details class="ota-extra" id="otaExtraLogical">
+            <summary id="otaExtraSummary">更多分区（可设为逻辑分区）</summary>
+            <div id="otaExtraLogicalList" class="ota-check-list ota-extra-list"></div>
+          </details>
+        </div>
+
+        <div class="ota-section" id="otaSuperSection" style="display:none">
+          <div class="ota-label">super 参数（默认预设，可修改）</div>
+          <div class="hint">默认值对应 pad4.04/turner：super 0x2C0000000，组上限 11,800,674,304；设备不同请修改。</div>
+          <div class="ota-grid">
+            <label>super 大小<input id="otaSuperSize" class="ota-input" type="text"></label>
+            <label>main_a 组上限<input id="otaGroupMaxA" class="ota-input" type="text"></label>
+            <label>main_b 组上限<input id="otaGroupMaxB" class="ota-input" type="text"></label>
+            <label>metadata 大小<input id="otaMetadataMax" class="ota-input" type="text"></label>
+            <label>metadata 槽数<input id="otaMetadataSlots" class="ota-input" type="text"></label>
+            <label>逻辑块大小<input id="otaBlockSize" class="ota-input" type="text" value="4096" readonly></label>
+          </div>
+          <label class="ota-check"><input type="checkbox" id="otaCdms"> 在 set_active a 前执行 fastboot oem cdms</label>
+        </div>
+
+        <div class="ota-section">
+          <div class="ota-label">输出目录</div>
+          <div class="ota-out-row">
+            <input id="otaOutDir" class="ota-input ota-out" type="text" placeholder="/sdcard/Download/天树线刷包/...">
+            <button id="otaOutDirPickBtn" class="btn-glass small">选择目录</button>
+          </div>
+          <div class="hint">选择目录后会自动在该目录下追加 &lt;OTA名&gt; 子目录。</div>
+          <label class="ota-check"><input type="checkbox" id="otaMakeZip"> 同时打包 zip 线刷包（可选）</label>
+        </div>
+      </div>
+      <div class="ota-footer">
+        <div class="ota-actions">
+          <button id="otaStartBtn" class="btn-glass small primary" disabled>开始转换</button>
+          <button id="otaCancelBtn" class="btn-glass small danger" disabled>取消</button>
+          <button id="otaToFlashBtn" class="btn-glass small" style="display:none">去线刷页</button>
+        </div>
+        <div id="otaStatusBox" class="ota-status-box">
+          <span id="otaStatusFill" class="ota-status-fill" style="width:0%"></span>
+          <span id="otaStatus" class="ota-status"></span>
+        </div>
+        <pre id="otaLog" class="ota-log"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- 输入弹窗（替代 window.prompt） -->
+  <div id="inputDialog" class="modal-overlay">
+    <div class="modal glass-modal">
+      <div class="modal-head">
+        <span class="modal-title" id="inputDialogTitle">输入</span>
+        <button id="inputDialogClose" class="btn-glass small">关闭</button>
+      </div>
+      <div class="input-body">
+        <div id="inputDialogHint" class="hint"></div>
+        <input id="inputDialogField" class="args-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div id="inputDialogError" class="warn-text"></div>
+        <div class="input-actions">
+          <button id="inputDialogCancel" class="btn-glass small">取消</button>
+          <button id="inputDialogOk" class="btn-glass small">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 赞助弹窗 -->
+  <div id="sponsorDialog" class="modal-overlay">
+    <div class="modal glass-modal sponsor-modal">
+      <div class="modal-head">
+        <span class="modal-title">赞助作者喝可乐</span>
+        <button id="sponsorCloseBtn" class="btn-glass small">关闭</button>
+      </div>
+      <div class="sponsor-body">
+        <img class="sponsor-qr" src="assets/sponsor-qr.webp" alt="赞助收款码">
+        <div class="hint">微信扫码请作者喝可乐，感谢支持</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.tianshu.flash",
+  "name": "天树刷机",
+  "description": "免 root 的 OTG 线刷工具：解析 fastboot 刷机脚本、步骤列表刷写、设备控制与日志",
+  "version": "0.4.2",
+  "versionCode": 24,
+  "author": "磨唧的橘子怪",
+  "entry": "index.html",
+  "icon": "icon.png",
+  "minAppVersionCode": 10007,
+  "permissions": {
+    "adb": [
+      "shell"
+    ],
+    "common": [
+      "storage",
+      "archive",
+      "network"
+    ],
+    "fastboot": [
+      "fastboot"
+    ]
+  },
+  "fullscreen": false,
+  "interceptBackButton": true,
+  "updateJson": "https://raw.githubusercontent.com/1248331222/skytree-flasher-plugin/main/update.json"
+}
