@@ -305,6 +305,57 @@
     };
   }
 
+  /** 构造宿主 payloadToSuper 参数；直接由 payload 生成 super.img，逻辑分区不落地中间镜像 */
+  function buildPayloadToSuperOptions(input, params) {
+    input = input || {};
+    params = params || {};
+    if (!params.otaPath) throw new Error('缺少 OTA / payload 路径');
+    if (!params.outputPath) throw new Error('缺少 super 输出路径');
+    var superSize = parseNumber(input.superSize, 'super 大小');
+    if (superSize <= 0 || superSize % 4096 !== 0) throw new Error('super 大小必须是 4096 的正整数倍');
+    var groupMaxA = parseNumber(input.groupMaxA, 'main_a 组上限');
+    var groupMaxB = parseNumber(input.groupMaxB, 'main_b 组上限');
+    if (groupMaxA < 0 || groupMaxB < 0) throw new Error('组上限不能为负数');
+    var metadataMaxSize = parseNumber(input.metadataMaxSize, 'metadata 大小');
+    if (metadataMaxSize <= 0 || metadataMaxSize % 512 !== 0) throw new Error('metadata 大小必须是 512 的正整数倍');
+    var metadataSlotCount = parseNumber(input.metadataSlotCount, 'metadata 槽数');
+    if (metadataSlotCount <= 0) throw new Error('metadata 槽数必须大于 0');
+    var logicalBlockSize = parseNumber(input.logicalBlockSize, '逻辑块大小');
+    if (logicalBlockSize !== 4096) throw new Error('宿主 super 只支持逻辑块大小 4096');
+    var headerVersion = String(input.headerVersion || DEFAULTS.headerVersion);
+    if (headerVersion !== '10.2') throw new Error('宿主 super 只支持 header 版本 10.2');
+    var logicalPartitions = Array.isArray(params.logicalPartitions) ? params.logicalPartitions.slice() : [];
+    if (!logicalPartitions.length) throw new Error('至少选择一个逻辑分区才能直接生成 super');
+    logicalPartitions.forEach(function (n) {
+      if (!n) throw new Error('逻辑分区名不能为空');
+      if (/_(a|b)$/i.test(String(n))) throw new Error('逻辑分区名不能以 _a/_b 结尾：' + n);
+    });
+    var physicalPartitions = Array.isArray(params.physicalPartitions) ? params.physicalPartitions.slice().filter(Boolean) : [];
+    logicalPartitions.forEach(function (n) {
+      if (physicalPartitions.indexOf(n) >= 0) throw new Error('逻辑分区与物理分区不能重叠：' + n);
+    });
+    var opts = {
+      otaPath: params.otaPath,
+      outputPath: params.outputPath,
+      superSize: superSize,
+      slot: 'a',
+      groupMaxA: groupMaxA,
+      groupMaxB: groupMaxB,
+      metadataMaxSize: metadataMaxSize,
+      metadataSlotCount: metadataSlotCount,
+      logicalBlockSize: logicalBlockSize,
+      headerVersion: headerVersion,
+      virtualAb: input.virtualAb !== false,
+      sparse: input.sparse !== false,
+      verify: true,
+      overwrite: true,
+      logicalPartitions: logicalPartitions,
+      physicalPartitions: physicalPartitions
+    };
+    if (params.destDir) opts.destDir = params.destDir;
+    return opts;
+  }
+
   function defaultSuperSettings() {
     return {
       superSize: DEFAULTS.superSize,
@@ -334,6 +385,7 @@
     buildImagePlan: buildImagePlan,
     buildScripts: buildScripts,
     buildSuperOptions: buildSuperOptions,
+    buildPayloadToSuperOptions: buildPayloadToSuperOptions,
     defaultSuperSettings: defaultSuperSettings
   };
 })(typeof window !== 'undefined' ? window : globalThis);

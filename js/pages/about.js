@@ -2,11 +2,19 @@
 (function (root) {
   'use strict';
 
-  var PLUGIN_FALLBACK = { version: '0.4.3', versionCode: 25 };
+  var PLUGIN_FALLBACK = { version: '0.4.4', versionCode: 26 };
   // 线上地址优先：plugin.json 配了 updateJson 时由宿主默认使用；否则用本机更新源
   var LOCAL_UPDATE_SOURCE = '/sdcard/1/天数刷机/update.json';
 
   var CHANGELOG = [
+    {
+      version: '0.4.4', versionCode: 26,
+      notes: [
+        '适配宿主 v0.0.34：OTA 转换优先使用 archive.payloadToSuper，逻辑分区直接打包进 super.img，不再落地中间镜像；旧宿主自动回退 payloadExtract + superPack。',
+        'zipPack 支持宿主 auto 压缩（.img 等用 store，脚本等用 deflate）；旧宿主回退 deflate level 1。',
+        '进度显示新增 preparingPayload 阶段；payload 解析结果显示存储方式（stored/deflated）。'
+      ]
+    },
     {
       version: '0.4.3', versionCode: 25,
       notes: [

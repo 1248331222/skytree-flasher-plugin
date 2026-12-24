@@ -148,6 +148,26 @@
     return true;
   }
 
+  function payloadToSuperReady() {
+    var d = root.dioxamine;
+    var a = d && d.archive;
+    var b = root.SkyBridge;
+    if (!a || typeof a.payloadToSuper !== 'function') return false;
+    if (b && typeof b.hostCapabilities === 'function') {
+      var caps = b.hostCapabilities();
+      if (caps && caps.archive && caps.archive.payloadToSuper === false) return false;
+    }
+    return true;
+  }
+
+  function zipAutoReady() {
+    var b = root.SkyBridge;
+    if (!b || typeof b.hostCapabilities !== 'function') return false;
+    var caps = b.hostCapabilities();
+    var zc = caps && caps.archive && caps.archive.zipCompression;
+    return Array.isArray(zc) && zc.indexOf('auto') >= 0;
+  }
+
   function zipApiReady() {
     var d = root.dioxamine;
     var a = d && d.archive;
@@ -240,6 +260,7 @@
         (isImages ? '镜像文件夹（已解压）' : (info.version != null ? 'payload v' + esc(info.version) : '—')) + '</b></div>' +
       '<div class="ota-kv"><span>类型</span><b>' +
         (isImages ? '已解压镜像' : (info.isFull ? '完整 OTA' : '增量/非完整 OTA')) + '</b></div>' +
+      ((!isImages && info.payloadCompression) ? '<div class="ota-kv"><span>payload 存储</span><b>' + esc(info.payloadCompression) + (info.payloadStored ? '（可并行提取）' : '（将先解压到临时目录）') + '</b></div>' : '') +
       '<div class="ota-kv"><span>分区</span><b>' + parts.length + ' 个</b></div>' +
       '<div class="ota-kv"><span>镜像总大小</span><b>' + esc(formatSize(total)) + '</b></div>' +
       (isImages ? '' : '<div class="ota-kv"><span>块大小</span><b>' + esc(info.blockSize || 4096) + '</b></div>') +
@@ -306,7 +327,8 @@
       renderInspect(info);
       state.outputDir = core().defaultOutputDir(path);
       if (el.outDir) el.outDir.value = state.outputDir;
-      addLog('清单读取完成：' + (info.partitions || []).length + ' 个分区，isFull=' + info.isFull);
+      addLog('清单读取完成：' + (info.partitions || []).length + ' 个分区，isFull=' + info.isFull +
+        (info.payloadCompression ? '，payload=' + info.payloadCompression : ''));
       if (!info.isFull) {
         setStatus('检测到增量/非完整 OTA，当前工具只支持完整 OTA。', 'err');
         log().warn('工具', 'OTA 不是完整包：' + path);
@@ -496,6 +518,8 @@
     var msg = p.message || phase;
     if (phase === 'checking') {
       setStatus(msg, '');
+    } else if (phase === 'preparingPayload') {
+      setStatus('正在准备 payload（解压 ZIP 内 payload）…');
     } else if (phase === 'extracting') {
       var pct = Number(p.percent) || 0;
       setProgress(pct);
@@ -874,13 +898,7 @@
           if (!seenZip[n]) { seenZip[n] = true; zipEntries.push(n); }
         });
       } else {
-      // 1) 提取全部 payload 分区到临时目录
-      setProgress(0);
-      setStatus('正在提取 payload 分区…');
-      state.taskId = makeTaskId('extract');
-      addLog('开始提取 payload（临时目录）：' + extractDir);
-      // 选择打包 super 时不必提取 OTA 自带的 super.img，节省大量空间与时间
-      // 未勾选的逻辑分区不提取、不打包、也不生成刷写命令
+      var usePayloadToSuper = logicalSelected.length > 0 && payloadToSuperReady();
       var extractParts = (state.inspect.partitions || []).map(function (p) { return p.name; });
       if (logicalSelected.length) {
         extractParts = extractParts.filter(function (n) {
@@ -889,19 +907,64 @@
       } else {
         // 没有勾选任何逻辑分区：不生成 super，全部按物理分区处理（包含 super，如果 OTA 有）
       }
-      var extract = await d.archive.payloadExtract(state.otaPath, extractDir, {
-        partitions: extractParts,
-        overwrite: true,
-        verify: true,
-        taskId: state.taskId,
-        onProgress: onProgress
-      });
-      if (state.cancelled) throw new Error('操作已取消');
-      addLog('提取完成：' + extract.files + ' 个文件，' + formatSize(extract.bytes));
-      if (extract.skipped && extract.skipped.length) addLog('跳过已有文件：' + extract.skipped.join('、'));
+      var buildPlanSource = [];
+      var superAlreadyPacked = false;
+      if (usePayloadToSuper) {
+        var orderedLogical = (state.inspect.partitions || []).map(function (p) { return p.name; }).filter(function (n) {
+          return logicalSelected.indexOf(n) >= 0;
+        });
+        var physicalPartitions = extractParts.filter(function (n) { return orderedLogical.indexOf(n) < 0; });
+        if (!orderedLogical.length) throw new Error('没有可打包进 super 的逻辑分区');
+        try { await d.fs.mkdirs(extractDir); } catch (_) {}
+        var p2sOpts = c.buildPayloadToSuperOptions(superSettings, {
+          otaPath: state.otaPath,
+          destDir: extractDir,
+          outputPath: extractDir + '/super.img',
+          logicalPartitions: orderedLogical,
+          physicalPartitions: physicalPartitions
+        });
+        state.taskId = makeTaskId('ota-super');
+        p2sOpts.taskId = state.taskId;
+        p2sOpts.onProgress = onProgress;
+        setProgress(0);
+        setStatus('正在提取并打包 super.img…');
+        addLog('开始 payload → super：逻辑分区 ' + orderedLogical.length + ' 个，物理分区 ' + physicalPartitions.length + ' 个');
+        var p2s = await d.archive.payloadToSuper(p2sOpts);
+        if (state.cancelled) throw new Error('操作已取消');
+        state.lastSuperSize = p2s.size || 0;
+        addLog('payload → super 完成：物理分区 ' + ((p2s.physical || []).length) + ' 个，super ' + formatSize(p2s.size) +
+          '（raw ' + formatSize(p2s.rawSize) + '，' + p2s.chunks + ' chunks' + (p2s.threads ? '，' + p2s.threads + ' 线程' : '') + '）');
+        if (p2s.warnings && p2s.warnings.length) p2s.warnings.forEach(function (w) { addLog('提示：' + w); });
+        buildPlanSource = (p2s.physical || []).slice();
+        orderedLogical.forEach(function (n) {
+          var pinfo = null;
+          (state.inspect.partitions || []).forEach(function (p) { if (p.name === n) pinfo = p; });
+          buildPlanSource.push({ name: n, path: '', size: pinfo ? pinfo.size : 0, sha256: '' });
+        });
+        superAlreadyPacked = true;
+      } else {
+        // 1) 提取全部 payload 分区到临时目录
+        setProgress(0);
+        setStatus('正在提取 payload 分区…');
+        state.taskId = makeTaskId('extract');
+        addLog('开始提取 payload（临时目录）：' + extractDir);
+        // 选择打包 super 时不必提取 OTA 自带的 super.img，节省大量空间与时间
+        // 未勾选的逻辑分区不提取、不打包、也不生成刷写命令
+        var extract = await d.archive.payloadExtract(state.otaPath, extractDir, {
+          partitions: extractParts,
+          overwrite: true,
+          verify: true,
+          taskId: state.taskId,
+          onProgress: onProgress
+        });
+        if (state.cancelled) throw new Error('操作已取消');
+        addLog('提取完成：' + extract.files + ' 个文件，' + formatSize(extract.bytes));
+        if (extract.skipped && extract.skipped.length) addLog('跳过已有文件：' + extract.skipped.join('、'));
+        buildPlanSource = extract.partitions || [];
+      }
 
       // 2) 生成镜像计划
-      plan = c.buildImagePlan(state.inspect.partitions, extract.partitions, logicalSelected, {
+      plan = c.buildImagePlan(state.inspect.partitions, buildPlanSource, logicalSelected, {
         oemCdms: !!(el.cdms && el.cdms.checked),
         wipeMode: wipeMode
       });
@@ -915,8 +978,8 @@
       }
       if (plan.warnings.length) plan.warnings.forEach(function (w) { addLog('提示：' + w); });
 
-      // 3) 打包 super（如果选择了逻辑分区）
-      if (plan.hasGeneratedSuper) {
+      // 3) 打包 super（如果选择了逻辑分区）；payloadToSuper 路径已直接生成
+      if (plan.hasGeneratedSuper && !superAlreadyPacked) {
         if (!superSettings) throw new Error('super 参数缺失');
         var images = plan.logical.map(function (x) {
           return { partition: x.partition, path: x.path };
@@ -1026,8 +1089,9 @@
           addLog('开始打包 zip：' + zipPath);
           setProgress(0);
           try {
+            var autoZip = zipAutoReady();
             var zipOpts = {
-              compression: 'deflate',
+              compression: autoZip ? 'auto' : 'deflate',
               level: 1,
               overwrite: true,
               taskId: state.taskId,
@@ -1037,7 +1101,8 @@
             var zipRes = await d.archive.zipPack(outDir, zipPath, zipOpts);
             if (state.cancelled) throw new Error('操作已取消');
             state.lastZipPath = zipRes && zipRes.path ? zipRes.path : zipPath;
-            addLog('zip 打包完成：' + formatSize(zipRes.size) + '（' + zipRes.entries + ' 项，' + zipRes.compression + '）');
+            addLog('zip 打包完成：' + formatSize(zipRes.size) + '（' + zipRes.entries + ' 项，' + zipRes.compression +
+              (zipRes.storedEntries != null ? '，store ' + zipRes.storedEntries + ' / deflate ' + zipRes.deflatedEntries : '') + '）');
             if (zipRes.warnings && zipRes.warnings.length) zipRes.warnings.forEach(function (w) { addLog('提示：' + w); });
           } catch (ze) {
             zipWarning = errText(ze);
