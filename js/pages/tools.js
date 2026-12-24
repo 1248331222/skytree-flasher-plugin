@@ -9,6 +9,8 @@
     cancelled: false,
     taskId: '',
     otaPath: '',
+    sourceKind: '',
+    sourcePath: '',
     inspect: null,
     outputDir: '',
     lastOutDir: '',
@@ -18,6 +20,9 @@
     lastZipPath: '',
     taskKind: ''
   };
+
+  var DEFAULT_SOURCE_HINT = '卡刷包：软件解压（慢，仅支持完整 OTA（v2 payload.bin））<br>文件夹：自行先用 MT 管理器提取镜像所放的文件夹（快）';
+  var WIPE_LABELS = { none: '默认（不清理）', double: '双清（保留 sd 卡数据）', format: '格式化 data（完全清除数据）' };
 
   function $(id) { return document.getElementById(id); }
   function bridge() { return root.SkyBridge; }
@@ -74,20 +79,24 @@
     if (el.pickBtn) el.pickBtn.disabled = busy;
     if (el.outDirPickBtn) el.outDirPickBtn.disabled = busy;
     if (el.makeZip) el.makeZip.disabled = busy;
+    (el.wipeRadios || []).forEach(function (r) { r.disabled = busy; });
     if (el.closeBtn) el.closeBtn.disabled = false;
+  }
+
+  function hasDefaultLogical() {
+    if (!state.inspect) return false;
+    var logical = core().LOGICAL_PARTITIONS;
+    return (state.inspect.partitions || []).some(function (p) { return logical.indexOf(p.name) >= 0; });
   }
 
   function canStart() {
     if (!state.inspect || !state.inspect.isFull) return false;
     var selected = selectedLogical();
-    return selected.length > 0 || !hasLogicalInOta();
+    return selected.length > 0 || !hasDefaultLogical();
   }
 
   function hasLogicalInOta() {
-    if (!state.inspect) return false;
-    var logical = core().LOGICAL_PARTITIONS;
-    var hasDefault = (state.inspect.partitions || []).some(function (p) { return logical.indexOf(p.name) >= 0; });
-    return hasDefault || extraPartitions().length > 0;
+    return hasDefaultLogical();
   }
 
   function selectedLogical() {
@@ -127,6 +136,18 @@
     return true;
   }
 
+  function superApiReady() {
+    var d = root.dioxamine;
+    var a = d && d.archive;
+    var b = root.SkyBridge;
+    if (!a || typeof a.superPack !== 'function') return false;
+    if (b && typeof b.hostCapabilities === 'function') {
+      var caps = b.hostCapabilities();
+      if (caps && caps.archive && caps.archive.superPack === false) return false;
+    }
+    return true;
+  }
+
   function zipApiReady() {
     var d = root.dioxamine;
     var a = d && d.archive;
@@ -141,13 +162,20 @@
 
   function resetResult() {
     state.inspect = null;
+    state.otaPath = '';
+    state.sourceKind = '';
+    state.sourcePath = '';
     state.outputDir = '';
     state.lastOutDir = '';
     state.lastScriptBat = '';
     state.lastScriptSh = '';
     state.lastZipPath = '';
     if (el.inspectResult) el.inspectResult.innerHTML = '';
-    if (el.inspectHint) el.inspectHint.textContent = '仅支持完整 OTA（v2 payload.bin）。';
+    if (el.path) el.path.textContent = '未选择';
+    if (el.inspectHint) {
+      el.inspectHint.style.display = '';
+      el.inspectHint.innerHTML = DEFAULT_SOURCE_HINT;
+    }
     if (el.logicalSection) el.logicalSection.style.display = 'none';
     if (el.superSection) el.superSection.style.display = 'none';
     if (el.logicalList) el.logicalList.innerHTML = '';
@@ -158,6 +186,33 @@
     if (el.extraLogicalList) el.extraLogicalList.innerHTML = '';
     if (el.extraSummary) el.extraSummary.textContent = '更多分区（可设为逻辑分区）';
     setBusy(false);
+  }
+
+  function selectedWipeMode() {
+    var radios = el.wipeRadios || [];
+    for (var i = 0; i < radios.length; i++) {
+      if (radios[i].checked) return radios[i].value || 'none';
+    }
+    return 'none';
+  }
+
+  function updateWipeHint() {
+    if (!el.wipeHint) return;
+    var m = selectedWipeMode();
+    if (m === 'double') {
+      el.wipeHint.textContent = '在刷写完成后执行：fastboot erase data、fastboot erase cache';
+    } else if (m === 'format') {
+      el.wipeHint.textContent = '在刷写完成后执行：fastboot -w、fastboot erase metadata、fastboot format userdata';
+    } else {
+      el.wipeHint.textContent = '默认脚本与当前版本一致，不额外清理数据。';
+    }
+  }
+
+  function setWipeMode(mode) {
+    (el.wipeRadios || []).forEach(function (r) {
+      r.checked = (r.value === mode);
+    });
+    updateWipeHint();
   }
 
   function fillDefaults() {
@@ -173,31 +228,29 @@
 
   function renderInspect(info) {
     if (!el.inspectResult) return;
+    if (el.inspectHint) el.inspectHint.style.display = 'none';
+    var isImages = info.mode === 'images';
     var parts = info.partitions || [];
     var total = 0;
     parts.forEach(function (p) { total += Number(p.size) || 0; });
     var logicalNames = core().LOGICAL_PARTITIONS;
     var logicalInOta = parts.filter(function (p) { return logicalNames.indexOf(p.name) >= 0; });
     var html = '' +
-      '<div class="ota-kv"><span>标签</span><b>' + (info.version != null ? 'payload v' + esc(info.version) : '—') + '</b></div>' +
-      '<div class="ota-kv"><span>类型</span><b>' + (info.isFull ? '完整 OTA' : '增量/非完整 OTA') + '</b></div>' +
+      '<div class="ota-kv"><span>' + (isImages ? '来源' : '标签') + '</span><b>' +
+        (isImages ? '镜像文件夹（已解压）' : (info.version != null ? 'payload v' + esc(info.version) : '—')) + '</b></div>' +
+      '<div class="ota-kv"><span>类型</span><b>' +
+        (isImages ? '已解压镜像' : (info.isFull ? '完整 OTA' : '增量/非完整 OTA')) + '</b></div>' +
       '<div class="ota-kv"><span>分区</span><b>' + parts.length + ' 个</b></div>' +
       '<div class="ota-kv"><span>镜像总大小</span><b>' + esc(formatSize(total)) + '</b></div>' +
-      '<div class="ota-kv"><span>块大小</span><b>' + esc(info.blockSize || 4096) + '</b></div>' +
+      (isImages ? '' : '<div class="ota-kv"><span>块大小</span><b>' + esc(info.blockSize || 4096) + '</b></div>') +
       '<div class="ota-partitions">' + parts.map(function (p) {
-        var comp = (p.compression && p.compression.length) ? p.compression.join('/') : '无';
+        var comp = (p.compression && p.compression.length) ? p.compression.join('/') : (isImages ? '' : '无');
         return '<div class="ota-part-row"><span class="ota-part-name">' + esc(p.name) + '</span>' +
-          '<span class="ota-part-meta">' + esc(formatSize(p.size)) + ' · ' + esc(comp) + '</span></div>';
+          '<span class="ota-part-meta">' + esc(formatSize(p.size)) + (comp ? ' · ' + esc(comp) : '') + '</span></div>';
       }).join('') + '</div>' +
       (logicalInOta.length ? '' : '<div class="hint warn-text">未发现默认逻辑分区，将全部按物理分区生成脚本，不打包 super。</div>') +
       ((info.warnings && info.warnings.length) ? '<div class="hint warn-text">' + esc(info.warnings.join('；')) + '</div>' : '');
     el.inspectResult.innerHTML = html;
-
-    if (el.inspectHint) {
-      el.inspectHint.textContent = info.isFull
-        ? '已读取 payload 清单。'
-        : '这是增量或不完整的 OTA，当前工具不支持转换。';
-    }
 
     var extra = extraPartitions();
     var showLogical = logicalInOta.length > 0 || extra.length > 0;
@@ -230,16 +283,15 @@
     });
   }
 
-  async function inspectPath(path) {
-    var d = root.dioxamine;
-    if (!apiReady()) {
-      setStatus('当前宿主不支持 OTA payload 解析（需要 Dioxamine 增强版 v0.0.17+）。', 'err');
-      return;
-    }
-    if (!/\.(zip|bin)$/i.test(path)) {
-      setStatus('请选择 .zip 完整 OTA 卡刷包。', 'err');
-      return;
-    }
+  function listEntries(res) {
+    return Array.isArray(res) ? res : (res && res.entries) || [];
+  }
+
+  function entryName(en) {
+    return (en && (en.name || String(en.path || '').split('/').pop())) || '';
+  }
+
+  async function inspectOtaFile(path, d) {
     resetResult();
     setBusy(true);
     setStatus('正在读取 payload 清单…');
@@ -247,6 +299,8 @@
     try {
       var info = await d.archive.payloadInspect(path, {});
       state.inspect = info;
+      state.sourceKind = 'ota';
+      state.sourcePath = path;
       state.otaPath = path;
       if (el.path) el.path.textContent = path;
       renderInspect(info);
@@ -261,12 +315,108 @@
       }
     } catch (e) {
       state.inspect = null;
+      state.sourceKind = '';
+      state.sourcePath = '';
+      state.otaPath = '';
       setStatus('读取失败：' + errText(e), 'err');
       addLog('读取失败：' + errText(e));
       log().error('工具', '读取 OTA 清单失败：' + errText(e));
+      if (el.inspectHint) {
+        el.inspectHint.style.display = '';
+        el.inspectHint.innerHTML = DEFAULT_SOURCE_HINT;
+      }
     } finally {
       setBusy(false);
     }
+  }
+
+  async function inspectImageFolder(path, d) {
+    resetResult();
+    setBusy(true);
+    setStatus('正在读取镜像文件夹…');
+    addLog('读取镜像文件夹：' + path);
+    try {
+      var res = await d.fs.list(path);
+      var entries = listEntries(res);
+      if (!entries.length) throw new Error('文件夹为空，未找到 .img 镜像文件');
+      var bad = [];
+      var imgEntries = [];
+      entries.forEach(function (en) {
+        var nm = entryName(en);
+        if (!nm || en.isDirectory || !/\.img$/i.test(nm)) {
+          if (nm) bad.push(nm);
+          return;
+        }
+        imgEntries.push({ name: nm, size: Number(en.size) || 0, path: en.path || (path + '/' + nm) });
+      });
+      if (bad.length) throw new Error('镜像文件夹只支持 .img 镜像文件，发现不支持的条目：' + bad.join('、'));
+      if (!imgEntries.length) throw new Error('文件夹内未找到 .img 镜像文件');
+      var seen = {};
+      var parts = imgEntries.map(function (en) {
+        var base = en.name.replace(/\.img$/i, '');
+        if (!base) throw new Error('镜像文件名无效：' + en.name);
+        if (seen[base.toLowerCase()]) throw new Error('存在重名分区镜像：' + en.name);
+        seen[base.toLowerCase()] = true;
+        return { name: base, file: en.name, size: en.size, compression: [] };
+      });
+      var info = {
+        source: path,
+        mode: 'images',
+        isFull: true,
+        version: null,
+        blockSize: null,
+        partitions: parts,
+        warnings: []
+      };
+      state.inspect = info;
+      state.sourceKind = 'images';
+      state.sourcePath = path;
+      state.otaPath = path;
+      if (el.path) el.path.textContent = path;
+      renderInspect(info);
+      state.outputDir = path;
+      if (el.outDir) el.outDir.value = path;
+      var total = 0;
+      parts.forEach(function (p) { total += Number(p.size) || 0; });
+      addLog('镜像文件夹读取完成：' + parts.length + ' 个镜像，共 ' + formatSize(total));
+      setStatus('镜像文件夹已读取，默认原地生成；请确认逻辑分区与 super 参数。');
+    } catch (e) {
+      state.inspect = null;
+      state.sourceKind = '';
+      state.sourcePath = '';
+      state.otaPath = '';
+      setStatus('读取失败：' + errText(e), 'err');
+      addLog('读取失败：' + errText(e));
+      log().error('工具', '读取镜像文件夹失败：' + errText(e));
+      if (el.inspectHint) {
+        el.inspectHint.style.display = '';
+        el.inspectHint.innerHTML = DEFAULT_SOURCE_HINT;
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function inspectPath(path) {
+    var d = root.dioxamine;
+    path = normalizeDir(path);
+    if (!path) {
+      setStatus('请选择卡刷包或镜像文件夹。', 'err');
+      return;
+    }
+    if (/\.(zip|bin)$/i.test(path)) {
+      if (!apiReady()) {
+        setStatus('当前宿主不支持 OTA payload 解析（需要 Dioxamine 增强版 v0.0.17+）。', 'err');
+        return;
+      }
+      await inspectOtaFile(path, d);
+      return;
+    }
+    if (!d || !d.fs || typeof d.fs.list !== 'function') {
+      setStatus('当前宿主不支持文件夹读取。', 'err');
+      return;
+    }
+    await inspectImageFolder(path, d);
   }
 
   async function onPick() {
@@ -539,9 +689,10 @@
 
   async function onStart() {
     if (state.busy) return;
-    if (!state.inspect) { setStatus('请先选择并读取 OTA 卡刷包。', 'err'); return; }
-    if (!state.inspect.isFull) { setStatus('只支持完整 OTA，不能转换增量包。', 'err'); return; }
-    if (!apiReady()) { setStatus('当前宿主不支持 OTA 转换（需要 Dioxamine 增强版 v0.0.17+）。', 'err'); return; }
+    if (!state.inspect) { setStatus('请先选择卡刷包或镜像文件夹。', 'err'); return; }
+    var isImages = state.sourceKind === 'images';
+    if (!isImages && !state.inspect.isFull) { setStatus('只支持完整 OTA，不能转换增量包。', 'err'); return; }
+    if (!isImages && !apiReady()) { setStatus('当前宿主不支持 OTA 转换（需要 Dioxamine 增强版 v0.0.17+）。', 'err'); return; }
 
     var d = root.dioxamine;
     var c = core();
@@ -552,11 +703,30 @@
       setStatus('请至少选择一个要打包进 super.img 的逻辑分区。', 'err');
       return;
     }
+    if (isImages && logicalSelected.length && !superApiReady()) {
+      setStatus('当前宿主不支持 super 打包（需要 Dioxamine 增强版 v0.0.17+）。', 'err');
+      return;
+    }
 
     var outDir = (el.outDir && el.outDir.value ? el.outDir.value : state.outputDir || '').trim().replace(/\/+$/, '');
+    var srcDir = normalizeDir(state.otaPath);
+    var inPlaceImages = false;
     try {
-      outDir = assertSafeOutDir(outDir);
-      assertNotInside(outDir, state.otaPath);
+      if (isImages) {
+        outDir = normalizeDir(outDir);
+        if (!outDir || outDir.charAt(0) !== '/') throw new Error('输出目录必须是绝对路径');
+        if (outDir === srcDir) {
+          var depthParts = outDir.split('/').filter(function (x) { return x; });
+          if (depthParts.length < 2) throw new Error('输出目录过浅，请选择更具体的目录：' + outDir);
+          inPlaceImages = true;
+        } else {
+          outDir = assertSafeOutDir(outDir);
+          if (outDir === srcDir || outDir.indexOf(srcDir + '/') === 0) throw new Error('输出目录不能位于镜像源文件夹内');
+        }
+      } else {
+        outDir = assertSafeOutDir(outDir);
+        assertNotInside(outDir, state.otaPath);
+      }
     } catch (e) {
       setStatus(errText(e), 'err');
       return;
@@ -568,6 +738,7 @@
     } else if (state.superSize) {
       superSettings = null;
     }
+    var wipeMode = selectedWipeMode();
 
     var wantZip = !!(el.makeZip && el.makeZip.checked);
     if (wantZip && !zipApiReady()) {
@@ -587,13 +758,16 @@
     state.taskKind = '';
     setBusy(true);
     setStatus('准备转换…');
-    addLog('输出目录：' + outDir);
+    addLog('输出目录：' + outDir + (inPlaceImages ? '（原地生成）' : ''));
+    addLog('脚本清理选项：' + (WIPE_LABELS[wipeMode] || wipeMode));
     // 临时目录放在输出目录的父目录下（不能放在 outDir 内部，否则重命名/删除会误伤）
     var outParent = outDir.replace(/\/[^/]+$/, '') || '/';
     var tempDir = outParent + '/.ota-tmp-' + Date.now().toString(36);
-    var extractDir = tempDir;
+    var extractDir = isImages ? '' : tempDir;
     var movedOutput = false;
     var createdOutput = false;
+    var generatedPaths = [];
+    var zipEntries = null;
     var zipWarning = '';
 
     try {
@@ -601,10 +775,105 @@
       var exists = false;
       try { exists = await d.fs.exists(outDir); } catch (_) {}
       if (exists) {
-        var ok = await bridge().confirm('输出目录已存在', '输出目录已存在：\n' + outDir + '\n\n继续将覆盖其中的同名文件，是否继续？', '继续', '取消');
+        var confirmMsg = isImages
+          ? '输出目录已存在：\n' + outDir + '\n\n继续将覆盖其中的同名 super.img / flash_all 脚本，源镜像不会被删除，是否继续？'
+          : '输出目录已存在：\n' + outDir + '\n\n继续将覆盖其中的同名文件，是否继续？';
+        var ok = await bridge().confirm('输出目录已存在', confirmMsg, '继续', '取消');
         if (!ok) { setStatus('已取消'); setBusy(false); return; }
       }
 
+      var logicalNames = c.LOGICAL_PARTITIONS;
+      var extraNames = extraPartitions().map(function (p) { return p.name; });
+      var uncheckedDefaultLogical = (state.inspect.partitions || [])
+        .map(function (p) { return p.name; })
+        .filter(function (n) { return logicalNames.indexOf(n) >= 0 && logicalSelected.indexOf(n) < 0; });
+      var plan;
+      var scripts;
+
+      if (isImages) {
+        var imgExtracted = (state.inspect.partitions || []).filter(function (p) {
+          if (logicalSelected.length) {
+            return p.name !== 'super' && uncheckedDefaultLogical.indexOf(p.name) < 0;
+          }
+          return true;
+        }).map(function (p) {
+          return { name: p.name, path: srcDir + '/' + p.name + '.img', size: Number(p.size) || 0, sha256: '' };
+        });
+        plan = c.buildImagePlan(state.inspect.partitions, imgExtracted, logicalSelected, {
+          oemCdms: !!(el.cdms && el.cdms.checked),
+          wipeMode: wipeMode
+        });
+        if (!plan.commands.length) throw new Error('没有可刷写的镜像');
+        if (logicalSelected.length && uncheckedDefaultLogical.length) {
+          plan.warnings.push('以下默认逻辑分区未勾选，未打包进 super，也未生成刷写命令：' + uncheckedDefaultLogical.join('、'));
+        }
+        var uncheckedExtraImg = extraNames.filter(function (n) { return logicalSelected.indexOf(n) < 0; });
+        if (logicalSelected.length && uncheckedExtraImg.length) {
+          plan.warnings.push('以下额外分区未勾选为逻辑分区，仍按普通物理分区生成 _ab 刷写命令：' + uncheckedExtraImg.join('、'));
+        }
+        if (plan.warnings.length) plan.warnings.forEach(function (w) { addLog('提示：' + w); });
+
+        if (!exists) {
+          try { await d.fs.mkdirs(outDir); } catch (_) {}
+          createdOutput = true;
+        }
+        if (!inPlaceImages) {
+          setStatus('正在复制物理镜像到输出目录…');
+          var copiedCount = 0;
+          for (var pi = 0; pi < plan.physical.length; pi++) {
+            var ph = plan.physical[pi];
+            if (!ph || !ph.path || !ph.file) continue;
+            var copyTarget = outDir + '/' + ph.file;
+            await d.fs.copy(ph.path, copyTarget, { overwrite: true });
+            generatedPaths.push(copyTarget);
+            copiedCount++;
+          }
+          addLog('已复制物理镜像：' + copiedCount + ' 个');
+        } else {
+          addLog('原地生成：不复制、不删除源镜像');
+        }
+
+        if (plan.hasGeneratedSuper) {
+          if (!superSettings) throw new Error('super 参数缺失');
+          var imgImages = plan.logical.map(function (x) {
+            return { partition: x.partition, path: x.path };
+          });
+          var imgSuperOpts = c.buildSuperOptions(superSettings, outDir + '/super.img', imgImages);
+          state.taskId = makeTaskId('super');
+          imgSuperOpts.taskId = state.taskId;
+          imgSuperOpts.onProgress = onProgress;
+          setStatus('正在打包 super.img…');
+          addLog('开始打包 super.img：' + imgImages.length + ' 个逻辑分区');
+          var imgPack = await d.archive.superPack(imgSuperOpts);
+          if (state.cancelled) throw new Error('操作已取消');
+          generatedPaths.push(outDir + '/super.img');
+          state.lastSuperSize = imgPack.size || 0;
+          addLog('super.img 完成：' + formatSize(imgPack.size) + '（raw ' + formatSize(imgPack.rawSize) + '，' + imgPack.chunks + ' chunks）');
+          if (imgPack.warnings && imgPack.warnings.length) imgPack.warnings.forEach(function (w) { addLog('提示：' + w); });
+        }
+
+        scripts = c.buildScripts(plan, { oemCdms: !!(el.cdms && el.cdms.checked), wipeMode: wipeMode });
+        var imgBatPath = outDir + '/flash_all.bat';
+        var imgShPath = outDir + '/flash_all.sh';
+        await d.fs.writeText(imgBatPath, scripts.bat);
+        generatedPaths.push(imgBatPath);
+        await d.fs.writeText(imgShPath, scripts.sh);
+        generatedPaths.push(imgShPath);
+        addLog('已生成 flash_all.bat / flash_all.sh');
+
+        await verifyScripts(outDir, plan, scripts);
+        movedOutput = true;
+        createdOutput = createdOutput && !exists;
+        // 镜像模式：不删除源镜像、不做残留清理；zip 只打包脚本引用的文件
+        zipEntries = [];
+        var seenZip = {};
+        plan.commands.forEach(function (cmd) {
+          if (cmd.file && !seenZip[cmd.file]) { seenZip[cmd.file] = true; zipEntries.push(cmd.file); }
+        });
+        ['flash_all.bat', 'flash_all.sh'].forEach(function (n) {
+          if (!seenZip[n]) { seenZip[n] = true; zipEntries.push(n); }
+        });
+      } else {
       // 1) 提取全部 payload 分区到临时目录
       setProgress(0);
       setStatus('正在提取 payload 分区…');
@@ -612,14 +881,6 @@
       addLog('开始提取 payload（临时目录）：' + extractDir);
       // 选择打包 super 时不必提取 OTA 自带的 super.img，节省大量空间与时间
       // 未勾选的逻辑分区不提取、不打包、也不生成刷写命令
-      var logicalNames = c.LOGICAL_PARTITIONS;
-      var extraNames = extraPartitions().map(function (p) { return p.name; });
-      var allLogicalCandidates = logicalNames.concat(extraNames);
-      // 只有确实要打包 super 时，未勾选的默认逻辑分区才不提取、不生成物理分区命令；
-      // 未勾选的额外分区仍按普通物理分区处理。
-      var uncheckedDefaultLogical = (state.inspect.partitions || [])
-        .map(function (p) { return p.name; })
-        .filter(function (n) { return logicalNames.indexOf(n) >= 0 && logicalSelected.indexOf(n) < 0; });
       var extractParts = (state.inspect.partitions || []).map(function (p) { return p.name; });
       if (logicalSelected.length) {
         extractParts = extractParts.filter(function (n) {
@@ -640,8 +901,9 @@
       if (extract.skipped && extract.skipped.length) addLog('跳过已有文件：' + extract.skipped.join('、'));
 
       // 2) 生成镜像计划
-      var plan = c.buildImagePlan(state.inspect.partitions, extract.partitions, logicalSelected, {
-        oemCdms: !!(el.cdms && el.cdms.checked)
+      plan = c.buildImagePlan(state.inspect.partitions, extract.partitions, logicalSelected, {
+        oemCdms: !!(el.cdms && el.cdms.checked),
+        wipeMode: wipeMode
       });
       if (!plan.commands.length) throw new Error('没有可刷写的镜像');
       if (logicalSelected.length && uncheckedDefaultLogical.length) {
@@ -673,7 +935,7 @@
       }
 
       // 4) 生成脚本
-      var scripts = c.buildScripts(plan, { oemCdms: !!(el.cdms && el.cdms.checked) });
+      scripts = c.buildScripts(plan, { oemCdms: !!(el.cdms && el.cdms.checked), wipeMode: wipeMode });
       var batPath = extractDir + '/flash_all.bat';
       var shPath = extractDir + '/flash_all.sh';
       await d.fs.writeText(batPath, scripts.bat);
@@ -749,6 +1011,7 @@
           }
         } catch (_) {}
       }
+      } // end OTA branch
 
       // 6.2) 可选：用宿主原生的 zipPack 把最终文件夹打成 zip 线刷包
       // zip 属于附加产物：打包失败/取消时保留已转换好的文件夹，不视为整体转换失败
@@ -763,13 +1026,15 @@
           addLog('开始打包 zip：' + zipPath);
           setProgress(0);
           try {
-            var zipRes = await d.archive.zipPack(outDir, zipPath, {
+            var zipOpts = {
               compression: 'deflate',
               level: 1,
               overwrite: true,
               taskId: state.taskId,
               onProgress: onProgress
-            });
+            };
+            if (zipEntries && zipEntries.length) zipOpts.entries = zipEntries;
+            var zipRes = await d.archive.zipPack(outDir, zipPath, zipOpts);
             if (state.cancelled) throw new Error('操作已取消');
             state.lastZipPath = zipRes && zipRes.path ? zipRes.path : zipPath;
             addLog('zip 打包完成：' + formatSize(zipRes.size) + '（' + zipRes.entries + ' 项，' + zipRes.compression + '）');
@@ -799,7 +1064,7 @@
       }
       addLog('脚本：flash_all.bat / flash_all.sh；super：' + (plan.hasGeneratedSuper ? '已生成' : '未生成'));
       if (state.lastZipPath) addLog('线刷包：' + state.lastZipPath);
-      log().info('工具', 'OTA 转换完成：' + state.otaPath + ' → ' + outDir);
+      log().info('工具', (isImages ? '镜像文件夹转换完成：' + state.sourcePath : 'OTA 转换完成：' + state.otaPath) + ' → ' + outDir);
     } catch (e) {
       var msg = errText(e);
       if (String(msg).indexOf('取消') >= 0) {
@@ -811,11 +1076,23 @@
         log().error('工具', 'OTA 转换失败：' + msg);
       }
       clearProgress();
-      // 清理临时目录（不动源 OTA）
-      try { await d.fs.delete(extractDir, true); } catch (_) {}
-      // 如果本次新建了输出目录但转换失败，清理该目录；已有目录不整目录删除，避免误删用户文件
-      if (movedOutput && createdOutput) {
-        try { await d.fs.delete(outDir, true); } catch (_) {}
+      if (isImages) {
+        // 镜像模式只清理本次生成的文件，绝不删除源镜像或源文件夹
+        for (var gi = 0; gi < generatedPaths.length; gi++) {
+          try {
+            if (await d.fs.exists(generatedPaths[gi])) await d.fs.delete(generatedPaths[gi], false);
+          } catch (_) {}
+        }
+        if (createdOutput) {
+          try { await d.fs.delete(outDir, true); } catch (_) {}
+        }
+      } else {
+        // 清理临时目录（不动源 OTA）
+        try { await d.fs.delete(extractDir, true); } catch (_) {}
+        // 如果本次新建了输出目录但转换失败，清理该目录；已有目录不整目录删除，避免误删用户文件
+        if (movedOutput && createdOutput) {
+          try { await d.fs.delete(outDir, true); } catch (_) {}
+        }
       }
       // 清理本次未完成的 zip 输出（zipPack 失败/取消时宿主已经清理其 .part）
       if (state.lastZipPath) {
@@ -852,12 +1129,13 @@
 
   function open() {
     if (!el.dialog) return;
-    if (!apiReady()) {
-      bridge().toast('当前宿主不支持 OTA 转换（需要增强版 v0.0.17+）', 'long');
+    if (!apiReady() && !superApiReady()) {
+      bridge().toast('当前宿主不支持 OTA / 镜像转换（需要增强版 v0.0.17+）', 'long');
     }
     if (!state.otaPath) resetResult();
     if (el.log) el.log.textContent = '';
     fillDefaults();
+    setWipeMode('none');
     if (el.dialog) el.dialog.classList.add('show');
   }
 
@@ -886,6 +1164,8 @@
       metadataSlots: $('otaMetadataSlots'),
       blockSize: $('otaBlockSize'),
       cdms: $('otaCdms'),
+      wipeHint: $('otaWipeHint'),
+      wipeRadios: Array.prototype.slice.call(document.querySelectorAll('input[name="otaWipeMode"]')),
       outDir: $('otaOutDir'),
       outDirPickBtn: $('otaOutDirPickBtn'),
       makeZip: $('otaMakeZip'),
@@ -902,6 +1182,9 @@
     el.pickBtn && el.pickBtn.addEventListener('click', onPick);
     el.outDirPickBtn && el.outDirPickBtn.addEventListener('click', onPickOutDir);
     el.makeZip && el.makeZip.addEventListener('change', function () { setBusy(state.busy); });
+    (el.wipeRadios || []).forEach(function (r) {
+      r.addEventListener('change', function () { updateWipeHint(); });
+    });
     el.startBtn && el.startBtn.addEventListener('click', onStart);
     el.cancelBtn && el.cancelBtn.addEventListener('click', cancel);
     el.toFlashBtn && el.toFlashBtn.addEventListener('click', gotoFlash);
@@ -912,6 +1195,7 @@
       if (el[key]) el[key].addEventListener('input', function () { setBusy(state.busy); });
     });
     fillDefaults();
+    updateWipeHint();
   }
 
   root.SkyToolsPage = {

@@ -226,7 +226,7 @@
       isFormat ? '确认格式化 data' : '确认双清',
       isFormat
         ? '将依次执行：\nfastboot -w\nfastboot erase metadata\nfastboot format userdata\n\n这会清除用户数据、缓存与 metadata，且无法恢复。确定继续？'
-        : '将执行：\nfastboot -w\n\n这会清除用户数据与缓存，且无法恢复。确定继续？',
+        : '将依次执行：\nfastboot erase data\nfastboot erase cache\n\n这会清除用户数据与缓存，且无法恢复。确定继续？',
       isFormat ? '格式化' : '双清',
       '取消'
     );
@@ -240,7 +240,7 @@
 
     var commands = isFormat
       ? [['-w'], ['erase', 'metadata'], ['format', 'userdata']]
-      : [['-w']];
+      : [['erase', 'data'], ['erase', 'cache']];
     dataBusy = true;
     syncDataButtons(c.mode);
     try {

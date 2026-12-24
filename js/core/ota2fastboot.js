@@ -207,7 +207,8 @@
       generatedSuperFile: hasGeneratedSuper ? 'super.img' : '',
       skippedSuper: skippedSuper,
       warnings: warnings,
-      oemCdms: !!options.oemCdms
+      oemCdms: !!options.oemCdms,
+      wipeMode: options.wipeMode || 'none'
     };
   }
 
@@ -215,6 +216,10 @@
     options = options || {};
     if (!plan || !Array.isArray(plan.commands)) throw new Error('缺少刷写计划');
     var cdms = plan.oemCdms !== undefined ? !!plan.oemCdms : !!options.oemCdms;
+    var wipeMode = options.wipeMode !== undefined ? options.wipeMode : (plan.wipeMode || 'none');
+    if (wipeMode !== 'none' && wipeMode !== 'double' && wipeMode !== 'format') {
+      throw new Error('未知的脚本清理选项：' + wipeMode);
+    }
     var commands = plan.commands.slice();
 
     var batLines = [
@@ -233,6 +238,19 @@
       batLines.push('fastboot flash ' + c.partition + ' "%~dp0' + c.file + '"');
       shLines.push('fastboot flash ' + c.partition + ' "' + c.file + '"');
     });
+    if (wipeMode === 'double') {
+      batLines.push('fastboot erase data');
+      batLines.push('fastboot erase cache');
+      shLines.push('fastboot erase data');
+      shLines.push('fastboot erase cache');
+    } else if (wipeMode === 'format') {
+      batLines.push('fastboot -w');
+      batLines.push('fastboot erase metadata');
+      batLines.push('fastboot format userdata');
+      shLines.push('fastboot -w');
+      shLines.push('fastboot erase metadata');
+      shLines.push('fastboot format userdata');
+    }
     if (cdms) {
       batLines.push('fastboot oem cdms');
       shLines.push('fastboot oem cdms');

@@ -2,11 +2,20 @@
 (function (root) {
   'use strict';
 
-  var PLUGIN_FALLBACK = { version: '0.4.2', versionCode: 24 };
+  var PLUGIN_FALLBACK = { version: '0.4.3', versionCode: 25 };
   // 线上地址优先：plugin.json 配了 updateJson 时由宿主默认使用；否则用本机更新源
   var LOCAL_UPDATE_SOURCE = '/sdcard/1/天数刷机/update.json';
 
   var CHANGELOG = [
+    {
+      version: '0.4.3', versionCode: 25,
+      notes: [
+        '卡刷转线刷支持选择镜像文件夹（MT 管理器提取后的 .img 文件夹），默认原地生成，跳过 payload 解压；文件夹只接受 .img 镜像。',
+        '生成的脚本新增三种清理选项：默认（不清理）、双清（fastboot erase data + fastboot erase cache）、格式化 data。',
+        '选择前显示卡刷包 / 文件夹说明提示，选择后隐藏；文件选择器支持选择当前文件夹。',
+        '设备页「双清」改为 fastboot erase data + fastboot erase cache，确认弹窗与提示同步更新。'
+      ]
+    },
     {
       version: '0.4.2', versionCode: 24,
       notes: [

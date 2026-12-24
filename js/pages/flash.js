@@ -121,7 +121,7 @@
       if (el.browserDirBar) el.browserDirBar.style.display = 'none';
     });
     el.browserSelectDirBtn && el.browserSelectDirBtn.addEventListener('click', function () {
-      if (browserState.mode !== 'dir' || !browserState.dir) return;
+      if ((browserState.mode !== 'dir' && browserState.mode !== 'ota') || !browserState.dir) return;
       finishBrowserPick(browserState.dir);
     });
     el.browserMkdirBtn && el.browserMkdirBtn.addEventListener('click', async function () {
@@ -479,10 +479,11 @@
       el.browserTitle.textContent = browserState.mode === 'parser'
         ? '选择解析器文件（.js）'
         : (browserState.mode === 'ota'
-            ? '选择 OTA 卡刷包（.zip）'
+            ? '选择卡刷包或镜像文件夹'
             : (browserState.mode === 'dir' ? '选择输出目录' : '选择刷机脚本（.sh / .bat）'));
     }
-    if (el.browserDirBar) el.browserDirBar.style.display = browserState.mode === 'dir' ? 'flex' : 'none';
+    if (el.browserDirBar) el.browserDirBar.style.display = (browserState.mode === 'dir' || browserState.mode === 'ota') ? 'flex' : 'none';
+    if (el.browserSelectDirBtn) el.browserSelectDirBtn.textContent = browserState.mode === 'ota' ? '选择当前文件夹' : '选择当前目录';
     await renderBrowser(browserState.dir);
   }
 
@@ -518,7 +519,7 @@
     // 目录在前，匹配文件在后
     var fileRe = browserState.mode === 'parser'
       ? /\.js$/i
-      : (browserState.mode === 'ota' ? /\.zip$/i : /\.(sh|bat|cmd)$/i);
+      : (browserState.mode === 'ota' ? /\.(zip|bin)$/i : /\.(sh|bat|cmd)$/i);
     var scripts = browserState.mode === 'dir' ? [] : entries.filter(function (en) {
       return !en.isDirectory && fileRe.test(en.name || '');
     });
@@ -537,7 +538,7 @@
       (browserState.mode === 'parser'
         ? '没有找到 .js 解析器文件'
         : (browserState.mode === 'ota'
-            ? '没有找到 .zip 卡刷包'
+            ? '没有找到 .zip / .bin 卡刷包（可进入镜像文件夹后点「选择当前文件夹」）'
             : (browserState.mode === 'dir' ? '（没有子文件夹，可直接选择当前目录）' : '没有找到 .sh / .bat 脚本'))) + '</div>');
 
     Array.prototype.forEach.call(el.browserList.querySelectorAll('[data-browser-dir]'), function (row) {
