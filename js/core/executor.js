@@ -10,6 +10,7 @@
   };
 
   var status = 'idle';
+  var running = false;
   var steps = [];
   var index = -1;
   var paused = false;
@@ -356,7 +357,8 @@
       try {
         emit('reconnectWait', { phase: 'poll', target: step.target, elapsed: 0 });
         var dev = await d.fastboot.waitForDevice(remaining);
-        var okDev = !dev || dev.connected !== false;
+        // waitForDevice 超时返回 null/undefined 时视为未重连，不能当作成功
+        var okDev = !!dev && dev.connected !== false;
         if (okDev) {
           log().info('执行器', '检测到设备重连，等待 ' + (c.waitReconnectSettleMs / 1000) + ' 秒后继续');
           emit('reconnectWait', { phase: 'connected', target: step.target });
@@ -368,7 +370,7 @@
       } catch (e) {
         if (e && e.code === 'CANCELLED') throw abort();
         var err = new Error('重连失败，请确认');
-        err.stepIndex = index > 0 ? index - 1 : index;
+        err.stepIndex = index;
         err.cause = e;
         throw err;
       }
@@ -391,8 +393,16 @@
       await sleep(Math.min(c.waitReconnectPollMs, Math.max(0, left)));
     }
     var err2 = new Error('重连失败，请确认');
-    err2.stepIndex = index > 0 ? index - 1 : index;
+    err2.stepIndex = index;
     throw err2;
+  }
+
+  function dirOf(p) {
+    var s = String(p || '');
+    var i = s.lastIndexOf('/');
+    if (i > 0) return s.slice(0, i);
+    if (i === 0) return '/';
+    return '';
   }
 
   async function execDecompress(step) {
@@ -405,7 +415,7 @@
         var det = d.archive.detect ? await d.archive.detect(step.inputFile) : null;
         if (!det || !det.supported) throw new Error('当前宿主不支持 ' + fmt + ' 解压');
       }
-      var dest = step.outputDir || (step.outputFile ? step.outputFile.replace(/\/[^/]+$/, '') : step.inputFile.replace(/\.[^.]+$/, ''));
+      var dest = step.outputDir || (step.outputFile ? dirOf(step.outputFile) : '') || dirOf(step.inputFile) || '.';
       await d.archive.extract(step.inputFile, dest, { overwrite: true });
       if (step.outputFile) {
         var exists = await root.SkyFileApi.exists(step.outputFile);
@@ -444,6 +454,7 @@
   }
 
   async function run() {
+    running = true;
     try {
       while (index + 1 < steps.length) {
         if (cancelRequested) return await finish('cancelled');
@@ -464,13 +475,14 @@
         log().info('执行器', '开始：' + step.label);
         try {
           await executeStep(step);
+          if (cancelRequested) return await finish('cancelled');
           completedCount++;
           if (!doneSet.has(index)) { doneSet.add(index); doneIndices.push(index); }
           syncState();
           emit('stepEnd', { step: step, index: index, ordinal: curOrdinal, total: totalExecutable, completed: completedCount, skipped: false });
           log().info('执行器', '完成：' + step.label);
         } catch (e) {
-          if (e && (e.name === 'AbortError' || e.code === 'CANCELLED')) return await finish('cancelled');
+          if (cancelRequested || (e && (e.name === 'AbortError' || e.code === 'CANCELLED'))) return await finish('cancelled');
           var failIdx = (e && typeof e.stepIndex === 'number') ? e.stepIndex : index;
           failedIndex = failIdx;
           index = failIdx; // 让状态的 ordinal/index 指向真正失败的步骤
@@ -484,8 +496,10 @@
           setStatus('running');
         }
       }
+      if (cancelRequested) return await finish('cancelled');
       await finish('success');
     } catch (e) {
+      running = false;
       log().error('执行器', (root.SkyBridge && root.SkyBridge.errText) ? root.SkyBridge.errText(e) : ((e && e.message) || String(e)));
       failedIndex = index;
       setStatus('failed');
@@ -494,6 +508,7 @@
   }
 
   async function finish(s) {
+    running = false;
     status = s;
     paused = false;
     var p = s === 'success' ? 1 : (totalExecutable ? Math.max(0, Math.min(1, completedCount / totalExecutable)) : 0);
@@ -550,6 +565,7 @@
   }
 
   function stop() {
+    var runActive = running;
     cancelRequested = true;
     paused = false;
     releasePauseWaiters();
@@ -561,14 +577,17 @@
       var b = root.SkyBridge;
       if (b && typeof b.cancelFastboot === 'function') cancelledInHost = b.cancelFastboot();
       log().info('执行器', cancelledInHost ? '已请求宿主取消当前 fastboot 操作' : '当前宿主不支持取消正在进行的操作，将在当前步骤结束后停止');
-      var finalTotal = totalExecutable;
-      var finalCompleted = completedCount;
-      status = 'cancelled';
-      paused = false;
-      index = -1;
-      failedIndex = -1;
-      syncState({ status: 'cancelled', progress: finalTotal ? finalCompleted / finalTotal : 0, total: finalTotal, completed: finalCompleted });
-      emit('finished', { status: 'cancelled', total: finalTotal, completed: finalCompleted });
+      // 运行中的任务由 run() 观察到 cancelRequested 后统一调用 finish('cancelled')，
+      // 这里不再改 index / 提前发 finished，避免异步步骤返回后重复计数或收尾两次。
+      if (!runActive) {
+        var finalTotal = totalExecutable;
+        var finalCompleted = completedCount;
+        status = 'cancelled';
+        paused = false;
+        failedIndex = -1;
+        syncState({ status: 'cancelled', progress: finalTotal ? finalCompleted / finalTotal : 0, total: finalTotal, completed: finalCompleted });
+        emit('finished', { status: 'cancelled', total: finalTotal, completed: finalCompleted });
+      }
     }
     return true;
   }

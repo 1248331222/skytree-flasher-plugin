@@ -269,7 +269,9 @@
         }
         // 2) 有设备列表能力时弹列表让用户选；否则回退到读当前活动设备
         var picked = await pickDeviceFromList();
-        if (!picked) {
+        // false = 用户主动取消选择；null = 无列表能力/无设备，才回退刷新
+        if (picked === false) return;
+        if (picked === null) {
           // 列表不可用/无设备：回退刷新
           var r = await root.SkyDevicePage.refresh();
           renderCapsuleFromConnection();

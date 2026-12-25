@@ -369,7 +369,7 @@
           if (nm) bad.push(nm);
           return;
         }
-        imgEntries.push({ name: nm, size: Number(en.size) || 0, path: en.path || (path + '/' + nm) });
+        imgEntries.push({ name: nm, size: Number(en.size) || 0, path: en.path || (path + '/' + nm), file: nm });
       });
       if (bad.length) throw new Error('镜像文件夹只支持 .img 镜像文件，发现不支持的条目：' + bad.join('、'));
       if (!imgEntries.length) throw new Error('文件夹内未找到 .img 镜像文件');
@@ -379,7 +379,7 @@
         if (!base) throw new Error('镜像文件名无效：' + en.name);
         if (seen[base.toLowerCase()]) throw new Error('存在重名分区镜像：' + en.name);
         seen[base.toLowerCase()] = true;
-        return { name: base, file: en.name, size: en.size, compression: [] };
+        return { name: base, file: en.file, path: en.path, size: en.size, compression: [] };
       });
       var info = {
         source: path,
@@ -553,16 +553,22 @@
 
   async function cancel() {
     if (!state.busy) return;
-    state.cancelled = true;
     var d = root.dioxamine;
     try {
       if (d && d.archive && d.archive.cancel) {
         var res = await d.archive.cancel(state.taskId || '');
         if (res && res.cancelled === false) {
+          // 宿主没有可取消的活跃任务（可能正在准备或校验）：不置取消标记，避免后续检查点误报「操作已取消」
           addLog('当前没有可取消的活跃任务（可能正在准备或校验）');
-        } else {
-          addLog('已请求取消任务');
+          setStatus('当前阶段无法取消，请稍后再试或等待完成', 'warn');
+          return;
         }
+        state.cancelled = true;
+        addLog('已请求取消任务');
+        setStatus('正在取消…', 'warn');
+      } else {
+        state.cancelled = true;
+        addLog('已请求取消任务');
         setStatus('正在取消…', 'warn');
       }
     } catch (e) {
@@ -590,7 +596,15 @@
   }
 
   function normalizeDir(p) {
-    return String(p || '').replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    var s = String(p || '').replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+    var abs = s.charAt(0) === '/';
+    var segs = s.split('/').filter(function (x) { return x && x !== '.'; });
+    var out = [];
+    segs.forEach(function (seg) {
+      if (seg === '..') { if (out.length) out.pop(); return; }
+      out.push(seg);
+    });
+    return (abs ? '/' : '') + out.join('/');
   }
 
   /** 输出目录安全校验：拒绝根目录、共享存储根等过浅路径，避免误删 */
@@ -821,7 +835,7 @@
           }
           return true;
         }).map(function (p) {
-          return { name: p.name, path: srcDir + '/' + p.name + '.img', size: Number(p.size) || 0, sha256: '' };
+          return { name: p.name, file: p.file, path: p.path || (srcDir + '/' + p.file), size: Number(p.size) || 0, sha256: '' };
         });
         plan = c.buildImagePlan(state.inspect.partitions, imgExtracted, logicalSelected, {
           oemCdms: !!(el.cdms && el.cdms.checked),
@@ -1180,7 +1194,9 @@
     if (root.SkyApp && root.SkyApp.switchTab) root.SkyApp.switchTab('flash');
     // 直接选择刚生成的脚本并解析
     if (state.lastScriptBat && root.SkyFlashPage && root.SkyFlashPage.selectScriptPath) {
-      try { root.SkyFlashPage.selectScriptPath(state.lastScriptBat); } catch (_) {}
+      Promise.resolve(root.SkyFlashPage.selectScriptPath(state.lastScriptBat)).then(function () {
+        if (root.SkyFlashPage.onParse) return root.SkyFlashPage.onParse();
+      }).catch(function () {});
     }
   }
 
@@ -1199,7 +1215,8 @@
     }
     if (!state.otaPath) resetResult();
     if (el.log) el.log.textContent = '';
-    fillDefaults();
+    // 只在首次（字段为空）时填默认值，保留用户修改过的 super 参数
+    if (!el.superSize || !String(el.superSize.value || '').trim()) fillDefaults();
     setWipeMode('none');
     if (el.dialog) el.dialog.classList.add('show');
   }

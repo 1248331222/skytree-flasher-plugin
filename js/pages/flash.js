@@ -650,7 +650,7 @@
       fp.parsedSteps = prepared;
       fp.args = '';
       if (el.argsInput) el.argsInput.value = '';
-      fp.steps = prepared.map(function (st) { return Object.assign({}, st, { disabled: false, _progress: 0 }); });
+      fp.steps = prepared.map(function (st) { return Object.assign({}, st, { disabled: !!st.disabled, _progress: 0 }); });
       // 参数输入框：脚本含参数占位符（%* / $@ / %1 / $1 …）时显示
       var needArgs = !!(cls.hasParams || prepared.some(hasPlaceholder));
       if (el.argsWrap) el.argsWrap.style.display = needArgs ? 'block' : 'none';
@@ -711,7 +711,6 @@
     if (val === (fp.args || '')) return;
     fp.args = val;
     scheduleApplyArgs();
-    log().info('线刷', '参数已更新：' + (val || '（空）'));
   }
 
   async function onStartOrToggle() {
@@ -745,9 +744,10 @@
   }
 
   function onStop() {
+    var st = root.SkyExecutor.getStatus();
     root.SkyExecutor.stop();
     render();
-    toast('已终止并复位');
+    toast((st === 'running' || st === 'paused') ? '正在终止，等待当前步骤结束' : '已终止并复位');
   }
 
   async function onClear() {
@@ -874,13 +874,18 @@
       var appRoot = await bridge().appRootPath();
       var dir = appRoot.replace(/\/+$/, '') + '/parsers';
       try { await root.dioxamine.fs.mkdirs(dir); } catch (e) {}
-      var dest = dir + '/' + key + '.js';
+      // 先下载到临时位置，校验后再由 installFromText 写入正式解析器文件，避免重复落盘
+      var tmp = dir + '/.download-' + Date.now().toString(36) + '.js';
       toast('正在下载解析器…', 'long');
-      await root.dioxamine.http.download(url, dest, { overwrite: true });
-      var res = await root.dioxamine.fs.readText(dest, 2097152);
-      var code = typeof res === 'string' ? res : (res && res.text) || '';
-      if (!code.trim()) { toast('下载的文件为空，无法安装', 'long'); return; }
-      await registry().installFromText(key, code);
+      try {
+        await root.dioxamine.http.download(url, tmp, { overwrite: true });
+        var res = await root.dioxamine.fs.readText(tmp, 2097152);
+        var code = typeof res === 'string' ? res : (res && res.text) || '';
+        if (!code.trim()) { toast('下载的文件为空，无法安装', 'long'); return; }
+        await registry().installFromText(key, code);
+      } finally {
+        try { await root.dioxamine.fs.delete(tmp, false); } catch (_) {}
+      }
       toast('已安装 ' + key);
       renderParserList();
       refreshInstallHint();

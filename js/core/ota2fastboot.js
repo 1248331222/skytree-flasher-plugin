@@ -73,8 +73,8 @@
   function partitionTarget(name) {
     var n = String(name || '').trim();
     if (!n) throw new Error('分区名不能为空');
-    if (/_ab$/i.test(n)) return n;
-    if (/_(a|b)$/i.test(n)) return n.replace(/_(a|b)$/i, '') + '_ab';
+    // 已带 _ab 或单槽位后缀（_a/_b）的分区名保持原样，避免拼出 boot_ab 这类不存在的分区名
+    if (/_ab$/i.test(n) || /_(a|b)$/i.test(n)) return n;
     return n + '_ab';
   }
 
@@ -111,7 +111,7 @@
           name: n,
           partition: n,
           path: extractedMap[n].path,
-          file: n + '.img',
+          file: extractedMap[n].file || (n + '.img'),
           size: Number(extractedMap[n].size) || 0,
           sha256: extractedMap[n].sha256 || ''
         });
@@ -149,7 +149,7 @@
         name: name,
         partition: name,
         path: ex.path,
-        file: name + '.img',
+        file: ex.file || (name + '.img'),
         size: Number(ex.size) || 0,
         sha256: ex.sha256 || ''
       };
@@ -187,8 +187,8 @@
         return;
       }
       var target = partitionTarget(item.partition);
-      if (target !== item.partition + '_ab') {
-        warnings.push('分区名 ' + item.partition + ' 已含槽位后缀，脚本目标使用 ' + target + '。');
+      if (target === item.partition && !/_ab$/i.test(item.partition)) {
+        warnings.push('分区名 ' + item.partition + ' 已含槽位后缀，脚本保持原样使用 ' + target + '。');
       }
       commands.push({ partition: target, file: item.file });
     });

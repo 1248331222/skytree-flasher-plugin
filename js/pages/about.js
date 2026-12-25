@@ -2,11 +2,24 @@
 (function (root) {
   'use strict';
 
-  var PLUGIN_FALLBACK = { version: '0.4.4', versionCode: 26 };
+  var PLUGIN_FALLBACK = { version: '0.4.5', versionCode: 27 };
   // 线上地址优先：plugin.json 配了 updateJson 时由宿主默认使用；否则用本机更新源
-  var LOCAL_UPDATE_SOURCE = '/sdcard/1/天数刷机/update.json';
+  var LOCAL_UPDATE_SOURCE = '/sdcard/1/天树刷机/update.json';
 
   var CHANGELOG = [
+    {
+      version: '0.4.5', versionCode: 27,
+      notes: [
+        '修复终止刷写时步骤计数多算、完成列表出现 -1、结束事件重复触发的问题；终止提示更准确。',
+        '修复等待设备重连时 waitForDevice 返回空被误判为成功的问题；重连失败定位到等待步骤，点击继续不再重跑重启。',
+        '修复卡刷转线刷取消时在准备/校验阶段仍被标记取消、后续误报「操作已取消」的问题。',
+        '修复镜像文件夹模式下镜像文件名大小写与真实路径不一致、以及已含槽位后缀的分区名被拼成 boot_ab 的问题。',
+        '修复 flash_check 步骤自动删除状态在解析后被重置、设备选择弹窗取消被误报为未检测到设备的问题。',
+        '「去线刷页」在选择脚本后自动解析；修正本机更新源路径错字。',
+        '修复 outputFile 无斜杠时解压输出目录推导错误；输出目录校验会折叠 . / ..，防止绕过。',
+        '解析器直链安装改为先下载到临时文件再安装；参数输入不再逐字符写日志；重新打开转换弹窗保留已修改的 super 参数。'
+      ]
+    },
     {
       version: '0.4.4', versionCode: 26,
       notes: [
