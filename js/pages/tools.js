@@ -95,10 +95,6 @@
     return selected.length > 0 || !hasDefaultLogical();
   }
 
-  function hasLogicalInOta() {
-    return hasDefaultLogical();
-  }
-
   function selectedLogical() {
     var out = [];
     [el.logicalList, el.extraLogicalList].forEach(function (box) {
@@ -312,6 +308,21 @@
     return (en && (en.name || String(en.path || '').split('/').pop())) || '';
   }
 
+  function failInspect(label, e) {
+    var msg = errText(e);
+    state.inspect = null;
+    state.sourceKind = '';
+    state.sourcePath = '';
+    state.otaPath = '';
+    setStatus('读取失败：' + msg, 'err');
+    addLog('读取失败：' + msg);
+    log().error('工具', label + '失败：' + msg);
+    if (el.inspectHint) {
+      el.inspectHint.style.display = '';
+      el.inspectHint.innerHTML = DEFAULT_SOURCE_HINT;
+    }
+  }
+
   async function inspectOtaFile(path, d) {
     resetResult();
     setBusy(true);
@@ -336,17 +347,7 @@
         setStatus('清单已读取，请确认逻辑分区与 super 参数。');
       }
     } catch (e) {
-      state.inspect = null;
-      state.sourceKind = '';
-      state.sourcePath = '';
-      state.otaPath = '';
-      setStatus('读取失败：' + errText(e), 'err');
-      addLog('读取失败：' + errText(e));
-      log().error('工具', '读取 OTA 清单失败：' + errText(e));
-      if (el.inspectHint) {
-        el.inspectHint.style.display = '';
-        el.inspectHint.innerHTML = DEFAULT_SOURCE_HINT;
-      }
+      failInspect('读取 OTA 清单', e);
     } finally {
       setBusy(false);
     }
@@ -403,17 +404,7 @@
       addLog('镜像文件夹读取完成：' + parts.length + ' 个镜像，共 ' + formatSize(total));
       setStatus('镜像文件夹已读取，默认原地生成；请确认逻辑分区与 super 参数。');
     } catch (e) {
-      state.inspect = null;
-      state.sourceKind = '';
-      state.sourcePath = '';
-      state.otaPath = '';
-      setStatus('读取失败：' + errText(e), 'err');
-      addLog('读取失败：' + errText(e));
-      log().error('工具', '读取镜像文件夹失败：' + errText(e));
-      if (el.inspectHint) {
-        el.inspectHint.style.display = '';
-        el.inspectHint.innerHTML = DEFAULT_SOURCE_HINT;
-      }
+      failInspect('读取镜像文件夹', e);
     } finally {
       setBusy(false);
     }
@@ -736,7 +727,7 @@
     var c = core();
     var fp = root.SkyFlashPage;
     var logicalSelected = selectedLogical();
-    var logicalInOta = hasLogicalInOta();
+    var logicalInOta = hasDefaultLogical();
     if (logicalInOta && !logicalSelected.length) {
       setStatus('请至少选择一个要打包进 super.img 的逻辑分区。', 'err');
       return;
@@ -1224,7 +1215,6 @@
     if (started) return;
     started = true;
     el = {
-      page: $('page-tools'),
       openBtn: $('toolsOtaBtn'),
       dialog: $('otaDialog'),
       closeBtn: $('otaCloseBtn'),
@@ -1253,7 +1243,6 @@
       startBtn: $('otaStartBtn'),
       cancelBtn: $('otaCancelBtn'),
       toFlashBtn: $('otaToFlashBtn'),
-      statusBox: $('otaStatusBox'),
       statusFill: $('otaStatusFill'),
       status: $('otaStatus'),
       log: $('otaLog')

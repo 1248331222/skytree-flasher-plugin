@@ -176,7 +176,6 @@
     var caps = b.hostCapabilities() || b.caps();
     if (!caps.listDevices) return null;
 
-    var groups = [];
     var adbList = { supported: false, devices: [] };
     var fbList = { supported: false, devices: [] };
     try { if (caps.adbListDevices) adbList = await b.listDevices('adb'); } catch (e) { adbList.reason = errMsg(e); }

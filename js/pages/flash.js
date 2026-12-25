@@ -104,7 +104,6 @@
 
     el.parserCloseBtn && el.parserCloseBtn.addEventListener('click', function () { closeModal(el.parserDialog); });
     el.guideCloseBtn && el.guideCloseBtn.addEventListener('click', function () { closeModal(el.guideDialog); });
-    el.guideBody && (root.SkyGuide = root.SkyGuide || null);
     el.choiceCloseBtn && el.choiceCloseBtn.addEventListener('click', function () {
       closeModal(el.choiceDialog);
       if (resolveChoice) { var r = resolveChoice; resolveChoice = null; r(0); }
@@ -114,12 +113,7 @@
     el.parserPromptBtn && el.parserPromptBtn.addEventListener('click', copyAiPrompt);
     el.parserInstallFileBtn && el.parserInstallFileBtn.addEventListener('click', installParserFromFile);
     el.parserInstallUrlBtn && el.parserInstallUrlBtn.addEventListener('click', installParserFromUrl);
-    el.browserCloseBtn && el.browserCloseBtn.addEventListener('click', function () {
-      closeModal(el.browserDialog);
-      browserState.onFile = null;
-      browserPickHandler = null;
-      if (el.browserDirBar) el.browserDirBar.style.display = 'none';
-    });
+    el.browserCloseBtn && el.browserCloseBtn.addEventListener('click', closeBrowser);
     el.browserSelectDirBtn && el.browserSelectDirBtn.addEventListener('click', function () {
       if ((browserState.mode !== 'dir' && browserState.mode !== 'ota') || !browserState.dir) return;
       finishBrowserPick(browserState.dir);
@@ -262,12 +256,6 @@
       return;
     }
     for (var k = 0; k < stepsArr.length; k++) syncRowHtml(k);
-  }
-
-  function shortPath(p) {
-    p = String(p || '');
-    var i = p.lastIndexOf('/');
-    return i >= 0 ? p.substring(i + 1) : p;
   }
 
   function toggleStep(idx) {
@@ -450,7 +438,7 @@
   }
 
   /* ===== 文件浏览器：直接取得脚本真实路径（不再复制到沙盒） ===== */
-  var browserState = { dir: '', startRoot: '/sdcard', mode: 'script', onFile: null };  // script | parser | ota
+  var browserState = { dir: '', startRoot: '/sdcard', mode: 'script' };  // script | parser | ota
   var browserPickHandler = null;
 
   async function ensureStorage() {
@@ -473,7 +461,6 @@
     browserState.mode = mode || browserState.mode || 'script';
     browserState.dir = dir || browserState.startRoot;
     browserPickHandler = typeof onFile === 'function' ? onFile : null;
-    browserState.onFile = browserPickHandler;
     openModal(el.browserDialog);
     if (el.browserTitle) {
       el.browserTitle.textContent = browserState.mode === 'parser'
@@ -487,13 +474,16 @@
     await renderBrowser(browserState.dir);
   }
 
+  function closeBrowser() {
+    closeModal(el.browserDialog);
+    browserPickHandler = null;
+    if (el.browserDirBar) el.browserDirBar.style.display = 'none';
+  }
+
   function finishBrowserPick(path, mode) {
     var cb = browserPickHandler;
     mode = mode || browserState.mode;
-    closeModal(el.browserDialog);
-    browserState.onFile = null;
-    browserPickHandler = null;
-    if (el.browserDirBar) el.browserDirBar.style.display = 'none';
+    closeBrowser();
     if (cb) { try { cb(path); } catch (e) { console.error(e); } return; }
     if (mode === 'parser') installParserFromPath(path);
     else selectScriptPath(path);

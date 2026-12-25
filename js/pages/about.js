@@ -2,11 +2,19 @@
 (function (root) {
   'use strict';
 
-  var PLUGIN_FALLBACK = { version: '0.4.6', versionCode: 28 };
+  var PLUGIN_FALLBACK = { version: '0.4.7', versionCode: 29 };
   // 线上地址优先：plugin.json 配了 updateJson 时由宿主默认使用；否则用本机更新源
   var LOCAL_UPDATE_SOURCE = '/sdcard/1/天树刷机/update.json';
 
   var CHANGELOG = [
+    {
+      version: '0.4.7', versionCode: 29,
+      notes: [
+        '同步解析器开发指南至宿主 v0.0.37：flashall/update、flash:raw、boot 重打包、format 真正格式化等命令已支持，补充宿主版本差异与刷前检查变化。',
+        'README 增加解析器开发指南入口。',
+        '精简页面与核心脚本中的未使用变量、DOM 引用和重复校验逻辑。'
+      ]
+    },
     {
       version: '0.4.6', versionCode: 28,
       notes: [
@@ -214,8 +222,7 @@
     info: null,
     latest: null,
     busy: false,
-    updating: false,
-    installed: false
+    updating: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -473,7 +480,7 @@
       state.busy = false;
       state.updating = false;
       setButtons();
-      if (!state.updating) setProgress(0, false);
+      setProgress(0, false);
     }
   }
 

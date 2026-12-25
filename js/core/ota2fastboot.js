@@ -265,8 +265,8 @@
     };
   }
 
-  /** 构造宿主 superPack 参数；outputPath 和 images 由调用方给出 */
-  function buildSuperOptions(input, outputPath, images) {
+  /** 校验并读取 super 通用参数；tag 用于区分宿主能力名（superPack / super） */
+  function readSuperCommon(input, tag) {
     input = input || {};
     var superSize = parseNumber(input.superSize, 'super 大小');
     if (superSize <= 0 || superSize % 4096 !== 0) throw new Error('super 大小必须是 4096 的正整数倍');
@@ -278,18 +278,11 @@
     var metadataSlotCount = parseNumber(input.metadataSlotCount, 'metadata 槽数');
     if (metadataSlotCount <= 0) throw new Error('metadata 槽数必须大于 0');
     var logicalBlockSize = parseNumber(input.logicalBlockSize, '逻辑块大小');
-    if (logicalBlockSize !== 4096) throw new Error('宿主 superPack 只支持逻辑块大小 4096');
+    if (logicalBlockSize !== 4096) throw new Error('宿主 ' + tag + ' 只支持逻辑块大小 4096');
     var headerVersion = String(input.headerVersion || DEFAULTS.headerVersion);
-    if (headerVersion !== '10.2') throw new Error('宿主 superPack 只支持 header 版本 10.2');
-    if (!Array.isArray(images) || !images.length) throw new Error('至少选择一个逻辑分区才能打包 super');
-    images.forEach(function (img) {
-      if (!img || !img.partition || !img.path) throw new Error('super 逻辑镜像参数不完整');
-      if (/_(a|b)$/i.test(String(img.partition))) throw new Error('逻辑分区名不能以 _a/_b 结尾：' + img.partition);
-    });
+    if (headerVersion !== '10.2') throw new Error('宿主 ' + tag + ' 只支持 header 版本 10.2');
     return {
-      outputPath: outputPath,
       superSize: superSize,
-      slot: 'a',
       groupMaxA: groupMaxA,
       groupMaxB: groupMaxB,
       metadataMaxSize: metadataMaxSize,
@@ -297,7 +290,30 @@
       logicalBlockSize: logicalBlockSize,
       headerVersion: headerVersion,
       virtualAb: input.virtualAb !== false,
-      sparse: input.sparse !== false,
+      sparse: input.sparse !== false
+    };
+  }
+
+  /** 构造宿主 superPack 参数；outputPath 和 images 由调用方给出 */
+  function buildSuperOptions(input, outputPath, images) {
+    var c = readSuperCommon(input, 'superPack');
+    if (!Array.isArray(images) || !images.length) throw new Error('至少选择一个逻辑分区才能打包 super');
+    images.forEach(function (img) {
+      if (!img || !img.partition || !img.path) throw new Error('super 逻辑镜像参数不完整');
+      if (/_(a|b)$/i.test(String(img.partition))) throw new Error('逻辑分区名不能以 _a/_b 结尾：' + img.partition);
+    });
+    return {
+      outputPath: outputPath,
+      superSize: c.superSize,
+      slot: 'a',
+      groupMaxA: c.groupMaxA,
+      groupMaxB: c.groupMaxB,
+      metadataMaxSize: c.metadataMaxSize,
+      metadataSlotCount: c.metadataSlotCount,
+      logicalBlockSize: c.logicalBlockSize,
+      headerVersion: c.headerVersion,
+      virtualAb: c.virtualAb,
+      sparse: c.sparse,
       verify: true,
       overwrite: true,
       images: images
@@ -306,23 +322,10 @@
 
   /** 构造宿主 payloadToSuper 参数；直接由 payload 生成 super.img，逻辑分区不落地中间镜像 */
   function buildPayloadToSuperOptions(input, params) {
-    input = input || {};
     params = params || {};
     if (!params.otaPath) throw new Error('缺少 OTA / payload 路径');
     if (!params.outputPath) throw new Error('缺少 super 输出路径');
-    var superSize = parseNumber(input.superSize, 'super 大小');
-    if (superSize <= 0 || superSize % 4096 !== 0) throw new Error('super 大小必须是 4096 的正整数倍');
-    var groupMaxA = parseNumber(input.groupMaxA, 'main_a 组上限');
-    var groupMaxB = parseNumber(input.groupMaxB, 'main_b 组上限');
-    if (groupMaxA < 0 || groupMaxB < 0) throw new Error('组上限不能为负数');
-    var metadataMaxSize = parseNumber(input.metadataMaxSize, 'metadata 大小');
-    if (metadataMaxSize <= 0 || metadataMaxSize % 512 !== 0) throw new Error('metadata 大小必须是 512 的正整数倍');
-    var metadataSlotCount = parseNumber(input.metadataSlotCount, 'metadata 槽数');
-    if (metadataSlotCount <= 0) throw new Error('metadata 槽数必须大于 0');
-    var logicalBlockSize = parseNumber(input.logicalBlockSize, '逻辑块大小');
-    if (logicalBlockSize !== 4096) throw new Error('宿主 super 只支持逻辑块大小 4096');
-    var headerVersion = String(input.headerVersion || DEFAULTS.headerVersion);
-    if (headerVersion !== '10.2') throw new Error('宿主 super 只支持 header 版本 10.2');
+    var c = readSuperCommon(input, 'super');
     var logicalPartitions = Array.isArray(params.logicalPartitions) ? params.logicalPartitions.slice() : [];
     if (!logicalPartitions.length) throw new Error('至少选择一个逻辑分区才能直接生成 super');
     logicalPartitions.forEach(function (n) {
@@ -336,16 +339,16 @@
     var opts = {
       otaPath: params.otaPath,
       outputPath: params.outputPath,
-      superSize: superSize,
+      superSize: c.superSize,
       slot: 'a',
-      groupMaxA: groupMaxA,
-      groupMaxB: groupMaxB,
-      metadataMaxSize: metadataMaxSize,
-      metadataSlotCount: metadataSlotCount,
-      logicalBlockSize: logicalBlockSize,
-      headerVersion: headerVersion,
-      virtualAb: input.virtualAb !== false,
-      sparse: input.sparse !== false,
+      groupMaxA: c.groupMaxA,
+      groupMaxB: c.groupMaxB,
+      metadataMaxSize: c.metadataMaxSize,
+      metadataSlotCount: c.metadataSlotCount,
+      logicalBlockSize: c.logicalBlockSize,
+      headerVersion: c.headerVersion,
+      virtualAb: c.virtualAb,
+      sparse: c.sparse,
       verify: true,
       overwrite: true,
       logicalPartitions: logicalPartitions,

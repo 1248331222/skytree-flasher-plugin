@@ -129,7 +129,6 @@
     if (!e) return '未知错误';
     var msg = (e && e.message) ? e.message : String(e);
     if (e && e.code) {
-      var translated = zh(msg);
       var known = byCode(e.code, /[\u4e00-\u9fa5]/.test(msg) ? msg : '');
       if (known) return known;
     }

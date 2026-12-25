@@ -32,7 +32,6 @@
       formatDataBtn: $('devFormatDataBtn'),
       wipeHint: $('devWipeHint'),
       restartBtns: document.querySelectorAll('[data-reboot-target]'),
-      prep: $('devPrep'),
       sponsorBtn: $('devSponsorBtn'),
       sponsorDialog: $('sponsorDialog'),
       sponsorClose: $('sponsorCloseBtn')
