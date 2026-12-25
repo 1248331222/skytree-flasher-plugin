@@ -330,11 +330,6 @@
     await runExec(step);
   }
 
-  function isAllowedRaw(cmd) {
-    var c = String(cmd || '').trim();
-    return /^(getvar:|oem\s|flashing\s|set_active:|erase:|delete-logical-partition:|create-logical-partition:|resize-logical-partition:|update-super|snapshot-update:|devices$|continue$|shutdown$|reboot(-|$)|-w$)/i.test(c);
-  }
-
   async function execWait(step) {
     await sleep(Math.max(0, Number(step.ms) || 0));
   }
@@ -369,7 +364,8 @@
         throw new Error('重连失败，请确认');
       } catch (e) {
         if (e && e.code === 'CANCELLED') throw abort();
-        var err = new Error('重连失败，请确认');
+        var timedOut = !!(e && e.code === 'TIMEOUT');
+        var err = new Error(timedOut ? '等待设备重连超时，请确认设备已连接并授权 OTG' : '重连失败，请确认');
         err.stepIndex = index;
         err.cause = e;
         throw err;
@@ -392,7 +388,7 @@
       emit('reconnectWait', { phase: 'poll', target: step.target, elapsed: Date.now() - start });
       await sleep(Math.min(c.waitReconnectPollMs, Math.max(0, left)));
     }
-    var err2 = new Error('重连失败，请确认');
+    var err2 = new Error('等待设备重连超时，请确认设备已连接并授权 OTG');
     err2.stepIndex = index;
     throw err2;
   }
@@ -617,7 +613,6 @@
     config: CFG,
     start: start, pause: pause, resume: resume, stop: stop, reset: reset,
     on: on,
-    getStatus: getStatus, getSteps: getSteps, getIndex: getIndex,
-    isAllowedRaw: isAllowedRaw
+    getStatus: getStatus, getSteps: getSteps, getIndex: getIndex
   };
 })(typeof window !== 'undefined' ? window : globalThis);

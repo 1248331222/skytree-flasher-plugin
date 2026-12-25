@@ -150,7 +150,6 @@
       if (!s.partition) throw new Error('flash 步骤缺少 partition');
       if (!s.file && s.imagePath) s.file = s.imagePath;
       if (!s.file) throw new Error('flash 步骤缺少镜像路径');
-      if (!s.safe) s.safe = false;
       if (s.safe === undefined) s.safe = false;
     }
     if (s.type === 'erase' || s.type === 'format') {

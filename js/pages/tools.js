@@ -222,7 +222,7 @@
     if (m === 'double') {
       el.wipeHint.textContent = '在刷写完成后执行：fastboot erase data、fastboot erase cache';
     } else if (m === 'format') {
-      el.wipeHint.textContent = '在刷写完成后执行：fastboot -w、fastboot erase metadata、fastboot format userdata';
+      el.wipeHint.textContent = '在刷写完成后执行：fastboot -w（擦除 userdata、cache、metadata）、fastboot format userdata';
     } else {
       el.wipeHint.textContent = '默认脚本与当前版本一致，不额外清理数据。';
     }
@@ -773,9 +773,8 @@
     if (logicalSelected.length) {
       try { superSettings = readSuperSettings(); }
       catch (e) { setStatus(errText(e), 'err'); return; }
-    } else if (state.superSize) {
-      superSettings = null;
     }
+
     var wipeMode = selectedWipeMode();
 
     var wantZip = !!(el.makeZip && el.makeZip.checked);

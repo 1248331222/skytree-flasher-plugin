@@ -44,7 +44,7 @@
           <button class="btn-glass wipe-btn danger" id="devWipeBtn" disabled>双清</button>
           <button class="btn-glass wipe-btn danger" id="devFormatDataBtn" disabled>格式化 data</button>
         </div>
-        <div class="wipe-hint" id="devWipeHint">仅 Fastboot 模式可用。双清依次执行 fastboot erase data、fastboot erase cache；格式化 data 依次执行 fastboot -w、fastboot erase metadata、fastboot format userdata。</div>
+        <div class="wipe-hint" id="devWipeHint">仅 Fastboot 模式可用。双清依次执行 fastboot erase data、fastboot erase cache；格式化 data 执行 fastboot -w（依次擦除 userdata、cache、metadata）。</div>
       </div>
 
       <div class="card reboot-card">
@@ -120,7 +120,7 @@
 
       <div class="card version-card">
         <div class="card-title">版本</div>
-        <div class="about-version" id="aboutVersion">v0.4.5 <span class="about-vcode">versionCode 27</span></div>
+        <div class="about-version" id="aboutVersion">v0.4.6 <span class="about-vcode">versionCode 28</span></div>
         <div class="hint about-version-hint">版本更新说明</div>
         <div id="aboutChangelog" class="changelog-list"></div>
       </div>

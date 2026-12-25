@@ -126,9 +126,6 @@
     } else if (name === 'tools') {
       if (root.SkyToolsPage && root.SkyToolsPage.initUI) root.SkyToolsPage.initUI();
     }
-    if (name !== 'device') {
-      // 设备轮询仍在后台低频进行，更新胶囊
-    }
     updateTabIndicator();
   }
 
@@ -407,6 +404,39 @@
     });
   }
 
+  /* ===== 返回键：先关闭插件内弹窗，再交给宿主（后台运行 / 退出插件） ===== */
+  var BACK_CLOSE = [
+    ['inputDialog', 'inputDialogClose'],
+    ['browserDialog', 'browserCloseBtn'],
+    ['choiceDialog', 'choiceCloseBtn'],
+    ['guideDialog', 'guideCloseBtn'],
+    ['parserDialog', 'parserCloseBtn'],
+    ['sponsorDialog', 'sponsorCloseBtn'],
+    ['otaDialog', 'otaCloseBtn'],
+    ['deviceDialog', 'deviceCloseBtn'],
+    ['logSheet', 'logCloseBtn']
+  ];
+
+  function closeTopOverlay() {
+    for (var i = 0; i < BACK_CLOSE.length; i++) {
+      var node = $(BACK_CLOSE[i][0]);
+      if (!node || !node.classList.contains('show')) continue;
+      var btn = $(BACK_CLOSE[i][1]);
+      if (btn) btn.click();
+      else node.classList.remove('show');
+      return true;
+    }
+    return false;
+  }
+
+  function setupBackButton() {
+    var d = root.dioxamine;
+    if (!d || typeof d.onBackButton !== 'function') return;
+    d.onBackButton(function () {
+      closeTopOverlay();
+    });
+  }
+
   async function init() {
     try {
       if (!root.dioxamine) {
@@ -428,6 +458,7 @@
       setupTabs();
       setupCapsule();
       setupLogSheet();
+      setupBackButton();
       root.SkyDevicePage.initUI();
       root.SkyDevicePage.startPolling();
 

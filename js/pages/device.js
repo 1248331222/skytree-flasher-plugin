@@ -87,7 +87,9 @@
     el.wipeHint.className = 'wipe-hint' + (tone ? ' ' + tone : '');
   }
 
-  async function refresh() {
+  var refreshPromise = null;
+
+  async function doRefresh() {
     var b = bridge();
     var st = state();
     var active = await Promise.all([b.adbActive(), b.fastbootActive()]);
@@ -103,8 +105,6 @@
       var lr = String(lockRaw).toLowerCase();
       if (/yes|true|unlocked/.test(lr)) lock = 'unlocked';
       else if (/no|false|locked/.test(lr)) lock = 'locked';
-    } else if (mode === 'fastboot' && vars['secure'] === undefined && vars['device-state']) {
-      lock = String(vars['device-state']).toLowerCase().indexOf('unlocked') >= 0 ? 'unlocked' : 'locked';
     }
     var model = '';
     if (mode === 'adb') model = (adb && (adb.model || adb.label)) || '';
@@ -112,6 +112,17 @@
     st.setConnection({ mode: mode, adb: adb, fastboot: fb, vars: vars, slot: slot, lock: lock, model: model });
     render();
     return { mode: mode, adb: adb, fastboot: fb, vars: vars };
+  }
+
+  /** 带重入保护的刷新：上一轮未返回时复用同一 Promise（force=true 时等它结束后再刷一次） */
+  function refresh(force) {
+    if (refreshPromise) {
+      if (!force) return refreshPromise;
+      return refreshPromise.catch(function () {}).then(function () { return refresh(true); });
+    }
+    refreshPromise = doRefresh().then(function (r) { refreshPromise = null; return r; },
+      function (e) { refreshPromise = null; throw e; });
+    return refreshPromise;
   }
 
   var caches = { adb: null, fb: null };
@@ -126,7 +137,7 @@
     taskHooked = true;
     state().on('task', function (t) {
       var active = !!(t && (t.status === 'running' || t.status === 'paused'));
-      if (wasTaskActive && !active) refresh().catch(function () {});
+      if (wasTaskActive && !active) refresh(true).catch(function () {});
       wasTaskActive = active;
     });
   }
@@ -164,7 +175,7 @@
         log().info('设备', 'Fastboot 重启到 ' + t + (t === 'fastboot' ? '（fastbootd）' : ''));
       }
       bridge().toast('已发送重启指令');
-      setTimeout(function () { refresh().catch(function () {}); }, 1200);
+      setTimeout(function () { refresh(true).catch(function () {}); }, 1200);
     } catch (e) {
       log().error('设备', '重启失败：' + errMsg(e));
       bridge().toast('重启失败：' + errMsg(e), 'long');
@@ -180,7 +191,7 @@
       await root.dioxamine.fastboot.setActiveSlot(slot);
       log().info('设备', '切换卡槽到 ' + slot);
       bridge().toast('已切换到 ' + String(slot).toUpperCase() + ' 槽');
-      await refresh();
+      await refresh(true);
     } catch (e) {
       log().error('设备', '切换卡槽失败：' + errMsg(e));
       bridge().toast('切换失败：' + errMsg(e), 'long');
@@ -225,7 +236,7 @@
     var ok = await bridge().confirm(
       isFormat ? '确认格式化 data' : '确认双清',
       isFormat
-        ? '将依次执行：\nfastboot -w\nfastboot erase metadata\nfastboot format userdata\n\n这会清除用户数据、缓存与 metadata，且无法恢复。确定继续？'
+        ? '将依次执行：\nfastboot -w（依次擦除 userdata、cache、metadata）\nfastboot format userdata\n\n这会清除用户数据、缓存与 metadata，且无法恢复。确定继续？'
         : '将依次执行：\nfastboot erase data\nfastboot erase cache\n\n这会清除用户数据与缓存，且无法恢复。确定继续？',
       isFormat ? '格式化' : '双清',
       '取消'
@@ -238,8 +249,9 @@
       return;
     }
 
+    // 宿主 v0.0.36 起 -w 已包含 erase userdata / cache / metadata，不再重复 erase metadata
     var commands = isFormat
-      ? [['-w'], ['erase', 'metadata'], ['format', 'userdata']]
+      ? [['-w'], ['format', 'userdata']]
       : [['erase', 'data'], ['erase', 'cache']];
     dataBusy = true;
     syncDataButtons(c.mode);
@@ -253,8 +265,8 @@
       setWipeHint(doneText, 'ok');
       log().info('设备', doneText);
       bridge().toast(isFormat ? '格式化 data 完成' : '双清完成');
-      // 刷新失败不能反过来把已成功的清理操作标记为失败
-      try { await refresh(); } catch (_) {}
+      // 刷新失败不能反过来把已成功的清理操作标记为失败；强制重读，避免拿到清理前开始的轮询结果
+      try { await refresh(true); } catch (_) {}
     } catch (e) {
       var msg = errMsg(e);
       setWipeHint((isFormat ? '格式化 data 失败：' : '双清失败：') + msg, 'err');

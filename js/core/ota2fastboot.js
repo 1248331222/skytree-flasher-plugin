@@ -244,11 +244,10 @@
       shLines.push('fastboot erase data');
       shLines.push('fastboot erase cache');
     } else if (wipeMode === 'format') {
+      // fastboot -w 已包含 erase userdata / cache / metadata，不再重复 erase metadata
       batLines.push('fastboot -w');
-      batLines.push('fastboot erase metadata');
       batLines.push('fastboot format userdata');
       shLines.push('fastboot -w');
-      shLines.push('fastboot erase metadata');
       shLines.push('fastboot format userdata');
     }
     if (cdms) {

@@ -35,7 +35,12 @@
 
 - 目标宿主：**必须**是 Dioxamine 增强版 **v0.0.7+**（包名 `io.github.rhythmcache.dioxamine.enhanced`，versionCode 10007）；插件 `plugin.json` 的 `minAppVersionCode` 为 10007。
 - 解析器只负责把脚本翻译成 `Step[]`。**参数执行**（`--disable-verity` / `--disable-verification` 改写 vbmeta、`-S` 分块、`--slot` 换槽位、`-w`、`--force` 等）**由宿主的 `fastboot.exec(argv)` 完成**，解析器不要自己改镜像或算分块。
-- 宿主的 `exec` **不支持**的命令/参数（`flashall`、`update.zip`、`flash:raw`、boot 重打包 `-b/-c/--dtb/--ramdisk`、`--slot=other`）会报 `UNSUPPORTED_ARG`。解析器遇到这类脚本要：按已支持的命令拆成 `erase`/`flash`/`reboot` 等步骤，或直接放弃解析并说明原因，**不要把参数原样塞进步骤指望生效**。
+- 宿主的 `exec` **不支持**的命令/参数（`flashall`、`update.zip`、`flash:raw`、boot 重打包 `-b/-c/--dtb/--ramdisk`）会报 `UNSUPPORTED_ARG`；`--slot=other` 自 v0.0.36 起已支持（需设备返回 `current-slot` 与 `slot-count`）。解析器遇到不支持的脚本要：按已支持的命令拆成 `erase`/`flash`/`reboot` 等步骤，或直接放弃解析并说明原因，**不要把参数原样塞进步骤指望生效**。
+- 宿主 v0.0.36 起 `fastboot.exec` 的刷前检查与行为变化（解析器不要绕过，按需在脚本里保留对应命令即可）：
+  - 刷前会查询 `partition-type` / `partition-size` / `is-logical`：分区不存在报 `PARTITION_NOT_FOUND`；逻辑分区不在 fastbootd 时刷写报 `FASTBOOTD_REQUIRED`（脚本需先 `fastboot reboot fastboot` 进入 fastbootd）；镜像大于分区且未加 `--force` 报 `IMAGE_TOO_LARGE`。
+  - `-w` 等价于依次执行 `erase userdata`、`erase cache`、`erase metadata`，**不要再单独追加 `fastboot erase metadata`**。
+  - `format` 命令降级为 `erase` 并给出警告；需要真正格式化时脚本应说明依赖 PC fastboot。
+  - 不传 `--slot` 时，`has-slot=yes` 的分区会按设备当前槽位自动补后缀；脚本里已写 `_a`/`_b`/`_ab` 的分区名保持原样。
 
 ## 2. 解析器接口
 

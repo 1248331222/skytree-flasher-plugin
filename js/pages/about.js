@@ -2,11 +2,21 @@
 (function (root) {
   'use strict';
 
-  var PLUGIN_FALLBACK = { version: '0.4.5', versionCode: 27 };
+  var PLUGIN_FALLBACK = { version: '0.4.6', versionCode: 28 };
   // 线上地址优先：plugin.json 配了 updateJson 时由宿主默认使用；否则用本机更新源
   var LOCAL_UPDATE_SOURCE = '/sdcard/1/天树刷机/update.json';
 
   var CHANGELOG = [
+    {
+      version: '0.4.6', versionCode: 28,
+      notes: [
+        '适配宿主 v0.0.36：补充 PARTITION_NOT_FOUND / IMAGE_TOO_LARGE / FASTBOOTD_REQUIRED 错误提示；重连超时提示更明确。',
+        '格式化 data 改为 fastboot -w + fastboot format userdata（-w 已含 metadata 擦除，不再重复）；卡刷转线刷脚本同步。',
+        '设备页刷新增加重入保护，避免宿主 fastboot 操作锁下轮询堆积；移除死代码。',
+        '关于页优先按宿主能力清单判断插件自更新与更新源类型。',
+        '同步解析器开发指南（v0.0.36 刷前检查、-w 语义、动态槽位）；返回键先关闭插件内弹窗。'
+      ]
+    },
     {
       version: '0.4.5', versionCode: 27,
       notes: [
@@ -222,8 +232,17 @@
     return d && d.plugin ? d.plugin : null;
   }
 
+  /** 宿主能力清单里的 plugin 段（可能为 null） */
+  function pluginCaps() {
+    var b = bridge();
+    var host = b && b.hostCapabilities ? b.hostCapabilities() : null;
+    return host && host.plugin ? host.plugin : null;
+  }
+
   function apiReady() {
     var api = pluginApi();
+    var pc = pluginCaps();
+    if (pc && pc.selfUpdate === false) return false;
     return !!(api && typeof api.getInfo === 'function' &&
       typeof api.checkUpdate === 'function' && typeof api.installUpdate === 'function');
   }
@@ -365,7 +384,12 @@
   function updateOptions() {
     var info = state.info;
     var opts = {};
-    if (!(info && (info.hasUpdateJson || info.updateJson))) opts.source = LOCAL_UPDATE_SOURCE;
+    if (!(info && (info.hasUpdateJson || info.updateJson))) {
+      // 仅在宿主声明支持本机路径更新源（或未提供能力清单）时回退到本机 update.json
+      var pc = pluginCaps();
+      var sources = pc && Array.isArray(pc.updateSources) ? pc.updateSources : null;
+      if (!sources || sources.indexOf('path') >= 0) opts.source = LOCAL_UPDATE_SOURCE;
+    }
     return opts;
   }
 

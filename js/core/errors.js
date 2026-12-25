@@ -88,7 +88,10 @@
     UNSUPPORTED_PAYLOAD: '只支持完整 OTA，不支持增量或不完整的 payload',
     HASH_MISMATCH: '数据校验失败（哈希不一致）',
     INVALID_SUPER: 'super 参数无效',
-    OUTPUT_EXISTS: '输出文件已存在'
+    OUTPUT_EXISTS: '输出文件已存在',
+    PARTITION_NOT_FOUND: '目标分区不存在，请确认机型与分区名是否匹配',
+    IMAGE_TOO_LARGE: '镜像大小超过分区容量（请核对镜像，或加 --force 跳过检查）',
+    FASTBOOTD_REQUIRED: '刷写逻辑分区需先进入 Fastbootd（fastboot reboot fastboot）'
   };
 
   /** 按错误码翻译（优先于 message） */
